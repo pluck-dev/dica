@@ -605,6 +605,28 @@ Float32List _blur(Float32List src, int w, int h, int r) {
   return a;
 }
 
+/// 동영상용 색표(.cube, ffmpeg lut3d). 사진 현상과 같은 색 함수로 만든다.
+String filmCube(Film f, {int n = 33}) {
+  final sb = StringBuffer('LUT_3D_SIZE $n\n');
+  final o = Float64List(3);
+  for (var b = 0; b < n; b++) {
+    for (var g = 0; g < n; g++) {
+      for (var r = 0; r < n; r++) {
+        _color(r / (n - 1), g / (n - 1), b / (n - 1), f, false, o);
+        sb.writeln('${o[0].toStringAsFixed(5)} ${o[1].toStringAsFixed(5)} ${o[2].toStringAsFixed(5)}');
+      }
+    }
+  }
+  return sb.toString();
+}
+
+/// 동영상 위에 얹을 투명 날짜 그림(PNG).
+Uint8List stampPng(int w, int h, String text) {
+  final im = img.Image(width: w, height: h, numChannels: 4);
+  _drawStamp(im, text);
+  return img.encodePng(im);
+}
+
 /// 주황 날짜를 작게 그린 뒤 키워서 붙인다(옛 디카처럼 두툼하고 살짝 번지게).
 void _drawStamp(img.Image im, String text) {
   final w = text.length * 15 + 16;

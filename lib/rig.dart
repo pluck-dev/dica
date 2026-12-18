@@ -9,7 +9,12 @@ import 'ui.dart';
 
 /// 카메라 연결·전환·노출·줌 범위를 한곳에서 관리한다(디카 화면과 네컷 화면이 같이 쓴다).
 class Rig extends ChangeNotifier {
+  /// 동영상 소리까지 받을지(디카 화면). 마이크 권한이 없으면 소리 없이 연다.
+  bool audio;
+  Rig({this.audio = false});
   List<CameraDescription> cams = [];
+  /// 뒤 기본 카메라·초광각 카메라 위치(없으면 -1).
+  int main = -1, wide = -1;
   CameraController? ctl;
   int index = 0;
   String? error;
@@ -30,7 +35,17 @@ class Rig extends ChangeNotifier {
         return;
       }
       final want = preferFront ? CameraLensDirection.front : CameraLensDirection.back;
-      index = cams.indexWhere((c) => c.lensDirection == want);
+      main = cams.indexWhere((c) => c.lensDirection == CameraLensDirection.back);
+      wide = cams.indexWhere((c) => c.lensDirection == CameraLensDirection.back && c.lensType == CameraLensType.ultraWide);
+      if (main >= 0 && cams[main].lensType == CameraLensType.ultraWide) {
+        final m = cams.indexWhere((c) => c.lensDirection == CameraLensDirection.back && c.lensType != CameraLensType.ultraWide);
+        if (m >= 0) main = m;
+      }
+      // 안드로이드는 렌즈 종류를 안 알려 준다: 뒤 카메라가 하나 더 있으면 대개 초광각.
+      if (wide < 0 && Platform.isAndroid && main >= 0) {
+        wide = cams.indexWhere((c) => c.lensDirection == CameraLensDirection.back && cams.indexOf(c) != main);
+      }
+      index = want == CameraLensDirection.back && main >= 0 ? main : cams.indexWhere((c) => c.lensDirection == want);
       if (index < 0) index = 0;
       await open();
     } catch (e) {
@@ -48,7 +63,7 @@ class Rig extends ChangeNotifier {
     final c = CameraController(
       cams[index],
       ResolutionPreset.veryHigh,
-      enableAudio: false,
+      enableAudio: audio,
       // 영상 흐름(움짤)용 형식. 사진은 따로 JPEG로 나온다.
       imageFormatGroup: Platform.isIOS ? ImageFormatGroup.bgra8888 : ImageFormatGroup.yuv420,
     );
@@ -72,15 +87,28 @@ class Rig extends ChangeNotifier {
       ctl = c;
       error = null;
     } on CameraException catch (e) {
+      if (audio && e.code.toLowerCase().contains('audio')) {
+        audio = false;
+        await c.dispose();
+        return open();
+      }
       error = e.code == 'CameraAccessDenied' ? '설정에서 카메라 권한을 허용해 주세요' : '카메라 오류: ${e.description}';
     }
     notifyListeners();
   }
 
+  bool get onWide => wide >= 0 && index == wide;
+
+  Future<void> use(int i) async {
+    if (i < 0 || i == index) return;
+    index = i;
+    await open();
+  }
+
   Future<void> flip() async {
     if (cams.length < 2) return;
     final dir = front ? CameraLensDirection.back : CameraLensDirection.front;
-    final i = cams.indexWhere((c) => c.lensDirection == dir);
+    final i = dir == CameraLensDirection.back && main >= 0 ? main : cams.indexWhere((c) => c.lensDirection == dir);
     index = i >= 0 ? i : (index + 1) % cams.length;
     await open();
   }

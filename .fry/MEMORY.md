@@ -14,3 +14,9 @@
 # 네컷 칸 비율 = 촬영 화면 비율 (얼굴 잘림, 2026-12-18)
 - 칸은 레이아웃마다 비율이 다르다(strip4·pair 1.39 가로, two 1.36, grid6 1.1, grid4 0.78). 예전엔 촬영 화면·현상이 3:4 세로라 합칠 때 cover로 위아래가 크게 잘려 얼굴이 잘렸다(사용자 실기기 지적).
 - 지금: Layout.cellAspect 하나로 촬영 화면 AspectRatio, DevelopJob(aspect), 고르기 화면 칸을 모두 맞춘다. 칸 크기를 바꾸면 자동으로 따라감 — 3:4를 다시 하드코딩하지 말 것.
+
+# 디카 화면: 전체 화면·동영상·0.5x (2026-12-18)
+- 디카 촬영은 기본 전체 화면(검정 바탕 위에 조작을 겹침), 비율 버튼으로 전체/3:4/1:1. 저장 비율 = 보이는 비율(전체면 화면 가로/세로) — 보이는 것과 저장이 다르면 사용자가 바로 지적한다.
+- 동영상: CameraController.startVideoRecording → video.dart가 ffmpeg(ffmpeg_kit_flutter_new_min_gpl, libx264)로 같은 필름 색(filmCube = 사진 _color로 만든 33단계 .cube → lut3d)·흐림·비네팅·입자·날짜 PNG overlay를 입혀 갤러리 "디카"에 저장. 실패하면 원본 저장. 최대 60초, 가로 최대 720. 그래서 APK가 56→121MB(ABI 분리 안 함).
+- 마이크: Rig(audio: true)는 디카 화면만. 권한 거부로 열기 실패하면 소리 없이 다시 연다. 네컷은 audio false 그대로.
+- 0.5x: CameraX 최소 줌이 1 미만이면 그 값으로 줌, 아니면 초광각 렌즈로 전환(iOS lensType ultraWide, 안드로이드는 뒤 카메라가 하나 더 있으면 초광각으로 추정 — 망원이면 틀릴 수 있음, 실기기 확인 전).

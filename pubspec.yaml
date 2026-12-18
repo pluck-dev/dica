@@ -39,6 +39,7 @@ dependencies:
   gal: ^3.0.2
   path_provider: ^2.1.6
   share_plus: ^13.3.1
+  ffmpeg_kit_flutter_new_min_gpl: ^4.0.0
 
 dev_dependencies:
   flutter_test:
