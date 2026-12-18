@@ -26,4 +26,4 @@
 - 흐름: research/cameras.json(조사: 기종·근거 출처·필름값·사진 URL) → D:\dev\tools\cutout.py(cutout-venv, rembg birefnet-general; Commons 원본은 429라 /thumb/1280px- 주소로) → assets/cams/{id}.webp(560px) → research/_gen/to_dart.py가 look.dart 카메라 블록 생성. 기존 6대는 계열 대표 모델 사진(spec에 "사진 DSC-W170 …").
 - 필름 모드 이름은 그 카메라에 실제 있던 모드만(예: FinePix에 '클래식 크롬'은 2014년 이후라 'F-크롬'으로 고침). 새 기종 수치는 리뷰 경향을 과장한 추정값. res 상한 1600.
 - 테스트 "카메라마다 색이 눈에 띄게 다르다"는 이제 너무 비슷한 쌍을 한꺼번에 보여 준다(grd-lumix가 걸려 GR 포지티브를 조정함).
-- 아이폰 anaconda pip가 깨져 있음 → 파이썬 도구는 uv venv --python-preference only-managed로.
+- 이 PC의 anaconda pip가 깨져 있음 → 파이썬 도구는 uv venv --python-preference only-managed로.
