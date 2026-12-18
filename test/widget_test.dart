@@ -4,6 +4,7 @@ import 'package:dica/frame.dart';
 import 'package:dica/look.dart';
 import 'package:dica/main.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
@@ -79,6 +80,9 @@ void main() {
     await t.tap(find.text('>  NEXT  <'));
     await t.pumpAndSettle();
     await expectLater(find.byType(DicaApp), matchesGoldenFile('shots/3_frame.png'));
+    await t.drag(find.byType(ListView).last, const Offset(0, -600));
+    await t.pumpAndSettle();
+    await expectLater(find.byType(DicaApp), matchesGoldenFile('shots/4_options.png'));
   });
 
   testWidgets('프레임 합치기: 인생네컷 스트립', (t) async {
@@ -86,11 +90,18 @@ void main() {
     await t.runAsync(() async {
       final shot = develop(DevelopJob(sample(), 'kodak_c', false, false, DateTime(2026, 12, 18)));
       for (final l in layouts.where((l) => !l.single)) {
-        final out = await compose(List.filled(l.cuts, shot), l, frameColors[l.cuts == 4 ? 2 : 0], cam: cameras[2], film: cameras[2].films.first, time: DateTime(2026, 12, 18));
+        final out = await compose(List.filled(l.cuts, shot), l, frameColors[l.cuts == 4 ? 2 : 0],
+            cam: cameras[2], film: cameras[2].films.first, time: DateTime(2026, 12, 18), message: l.id == 'pair' ? '부산 데이트 ♥' : '');
         final im = img.decodeJpg(out)!;
         expect(im.width, l.w.round());
+        expect(im.height, l.h.round());
         File('test/shots/frame_${l.id}.jpg').writeAsBytesSync(out);
       }
+      // 셀카 좌우 뒤집기, 움짤
+      final m = img.decodeJpg(develop(DevelopJob(sample(), 'sony_w', false, false, DateTime(2026, 12, 18), mirror: true)))!;
+      expect(m.getPixel(m.width - 5, (m.height * 0.6).round()).b, greaterThan(m.getPixel(5, (m.height * 0.6).round()).b));
+      final gif = img.decodeGif(makeGif([shot, shot, shot]))!;
+      expect(gif.numFrames, 3);
     });
   });
 }
