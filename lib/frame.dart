@@ -28,6 +28,8 @@ class Layout {
   double get unitW => w / copies;
   double get cellW => (unitW - margin * 2 - gap * (cols - 1)) / cols;
   double get cellH => single ? h : (h - margin - footer - gap * (rows - 1)) / rows;
+  /// 한 칸의 가로/세로. 촬영 화면과 현상 자르기가 이 비율을 따라야 찍힌 그대로 칸에 들어간다.
+  double get cellAspect => cellW / cellH;
   Rect cell(int i) {
     if (single) return Rect.fromLTWH(0, 0, w, h);
     final c = i % cols, r = i ~/ cols;

@@ -296,7 +296,7 @@ class _BoothShootScreenState extends State<BoothShootScreen> {
         Future.delayed(const Duration(milliseconds: 110), () {
           if (mounted) setState(() => _blink = false);
         });
-        final job = compute(develop, DevelopJob(raw, _p.film.id, false, _flash, DateTime.now(), mirror: _rig.front));
+        final job = compute(develop, DevelopJob(raw, _p.film.id, false, _flash, DateTime.now(), mirror: _rig.front, aspect: _p.layout.cellAspect));
         jobs.add(job);
         job.then((b) {
           if (mounted) setState(() => _thumbs.add(b));
@@ -352,7 +352,7 @@ class _BoothShootScreenState extends State<BoothShootScreen> {
                     padding: const EdgeInsets.all(5),
                     decoration: BoxDecoration(color: Colors.white, border: Border.all(color: kLine)),
                     child: AspectRatio(
-                      aspectRatio: 3 / 4,
+                      aspectRatio: _p.layout.cellAspect,
                       child: Stack(fit: StackFit.expand, children: [
                         Viewfinder(rig: _rig, film: _p.film, flash: _flash),
                         if (_running && _count != 0)
@@ -506,7 +506,7 @@ class _SelectScreenState extends State<SelectScreen> {
           Expanded(
             child: GridView.builder(
               padding: const EdgeInsets.all(14),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 3 / 4),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: widget.plan.layout.cellAspect),
               itemCount: widget.shots.length,
               itemBuilder: (_, i) {
                 final n = _chosen.indexOf(i);
