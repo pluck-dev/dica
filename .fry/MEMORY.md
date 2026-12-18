@@ -35,15 +35,20 @@
 - iOS: ML Kit는 iOS 15.0+(pbxproj 올림), 그리고 아직 안 한 것 — Runner OTHER_LDFLAGS에 -ObjC, GoogleMVFaceDetectorResources.bundle을 Copy Bundle Resources에(d-date/google-mlkit-swiftpm 9.0.3). 안 하면 iOS에서 얼굴 찾기가 안 될 수 있음.
 - 함정: 파이썬 텍스트 모드로 읽고 '\n'→'\r\n' 바꿔 쓰면 \r\r\n이 된다(camera_screen.dart가 한 번 그렇게 됨). 바이너리로 읽고 쓸 것.
 
-# 얼굴 필터 모드: 손 포털 초록 마녀 (facefx.dart, Mode.face)
+# 얼굴 필터 모드: 손 포털 초록 마녀 (facefx.dart, witch_mesh.dart, Mode.face)
+## WHY: 그림(타원 눈·입) 방식은 사용자가 거절 → AI 마녀 얼굴 텍스처를 얼굴 메시에 입힘
+- 사용자 피드백(2026-12-19): 직접 그린 만화식 마녀는 안 됨, "AI로 만든 모델 이미지로" 바꿔 보여줘야 함.
+- 텍스처 = 로컬 ComfyUI(Z-Image로 정면 인물 → Qwen-Image-Edit로 초록 마녀 분장) → MediaPipe 랜드마크 → `research/witch/gen.py` 가 `assets/fx/witch.webp`(눈 안·입 안은 투명 구멍, 가장자리 페더)와 `lib/witch_mesh.dart`(468점 UV + canonical_face_model.obj 삼각형 898개) 생성. 손으로 고치지 말고 gen.py 다시 돌릴 것(venv: D:\dev\tools\cutout-venv, mediapipe tasks + face_landmarker.task).
+- 런타임: ML Kit face mesh(google_mlkit_face_mesh_detection, **Android만**) 468점 → 미리보기는 `drawVertices`+ImageShader, 사진은 isolate에서 삼각형 소프트웨어 래스터(`_paintMesh`, 피부 밝기 30% 반영). ML Kit 메시 번호 = MediaPipe 번호라는 가정 위에 서 있음 — 실기기에서 얼굴이 뒤틀리면 여기부터 의심.
+- iOS/메시 실패 시: 윤곽 기반 반투명 초록 톤으로 대체.
 ## 흐름
 - 홈 3번째 탭 FACE → `CameraScreen(face: true)`: 전면 카메라, 보정 패널 열림, `_witch` 기본 on.
-- 이미지 스트림 한 프레임에서 얼굴(ML Kit face) + 포즈(ML Kit pose)를 같이 돌림 → `analyzeFrame(..., portal: true)`.
-- 포털 = 양손 손목·검지·새끼·엄지 점으로 만든 사각형(양손 다 보여야, 간격 ≥ 0.12w, 위로 손길이 0.55배 확장). 손가락 끝 정밀도 아님(포즈 모델 한계). 정밀하게 하려면 hand landmark가 필요한데 hand_detection 패키지는 opencv_dart를 끌고 와서 버림.
-- Sweep: 포털 중심이 눈 위 → 턱 아래로 지나가면 `locked` 토글 → 포털 없이 얼굴 전체 변신 유지. `바로 변신` 칩으로도 토글.
-- 사진: `photoFaces(shapes: true)` 로 정지 이미지에서 다시 검출 → `applyWitch`(develop isolate, 워프 다음·미러 전). 잠금 아니면 포털 rect로 클립.
+- 프레임마다: 메시(마녀) + 포즈(손 포털) + (보정 켜졌을 때만) 윤곽 얼굴검출.
+- 포털 = 양손 손목·검지·새끼·엄지 점으로 만든 사각형(양손 다 보여야, 간격 ≥ 0.12w, 위로 손길이 0.55배 확장). 손가락 끝 정밀도 아님(포즈 모델 한계). hand_detection 패키지는 opencv_dart를 끌고 와서 버림.
+- Sweep: 포털 중심이 눈 위 → 턱 아래로 지나가면 `locked` 토글. `바로 변신` 칩으로도 토글.
+- 사진: `photoFaces(shapes: true)` → 파일로 메시 재검출 → `applyWitch`(워프 다음·미러 전). 잠금 아니면 포털 rect로 클립.
+- 테스트: test/beauty_test.dart 가 AI 모델 사진 2장(research/witch/demo*.png + test/witch_demo_landmarks.json)에 실제 사진 경로를 돌려 test/shots/witch.png 생성.
 ## 주의
-- 라이브 오버레이 WitchPainter는 BlendMode.color로 카메라 Texture 위에 섞음 — 실기기에서 섞이는지 미검증. 안 섞이면 반투명 초록 채우기로 바꿀 것.
 - 동영상에는 마녀·보정 효과 없음(녹화 시작 전 스트림 중지).
-- pose 모델 추가로 universal APK 188MB. ABI split 고려.
+- universal APK 191MB(pose+mesh 모델). ABI split 고려.
 - iOS: ML Kit 설정(-ObjC, 리소스 번들) 아직 안 함.

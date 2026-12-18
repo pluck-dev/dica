@@ -1,10 +1,16 @@
+import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+import 'package:google_mlkit_face_mesh_detection/google_mlkit_face_mesh_detection.dart';
 import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 import 'package:image/image.dart' as img;
+
+import 'witch_mesh.dart';
 
 /// 얼굴 필터(초록 마녀): 두 손으로 만든 포털 안에서만 얼굴이 바뀌고,
 /// 포털을 얼굴 위에서 아래로 쓸어내리면 바뀐 채로 고정(다시 쓸어내리면 풀림).
@@ -13,12 +19,31 @@ import 'package:image/image.dart' as img;
 class FaceShape {
   final List<Offset> face, leftEye, rightEye, lips;
   final double eyeY, chinY, cx;
-  const FaceShape(this.face, this.leftEye, this.rightEye, this.lips, this.eyeY, this.chinY, this.cx);
+
+  /// 얼굴 메시 468점(있을 때만, ML Kit face mesh = MediaPipe 번호).
+  final List<Offset>? mesh;
+  const FaceShape(this.face, this.leftEye, this.rightEye, this.lips, this.eyeY, this.chinY, this.cx, {this.mesh});
+
+  factory FaceShape.fromMesh(List<Offset> m) {
+    List<Offset> pick(List<int> idx) => [for (final i in idx) m[i]];
+    final face = pick(meshOval), le = pick(meshLeftEye), re = pick(meshRightEye);
+    final eyes = [...le, ...re];
+    final eyeY = eyes.map((p) => p.dy).reduce((a, b) => a + b) / eyes.length;
+    final chinY = face.map((p) => p.dy).reduce(math.max);
+    final cx = face.map((p) => p.dx).reduce((a, b) => a + b) / face.length;
+    return FaceShape(face, le, re, pick(meshLipsOut), eyeY, chinY, cx, mesh: m);
+  }
 
   FaceShape map(Offset Function(double x, double y) m) {
     List<Offset> mm(List<Offset> l) => [for (final p in l) m(p.dx, p.dy)];
     final e = m(cx, eyeY), c = m(cx, chinY);
-    return FaceShape(mm(face), mm(leftEye), mm(rightEye), mm(lips), e.dy, c.dy, e.dx);
+    return FaceShape(mm(face), mm(leftEye), mm(rightEye), mm(lips), e.dy, c.dy, e.dx, mesh: mesh == null ? null : mm(mesh!));
+  }
+
+  FaceShape lerpTo(FaceShape b, double t) {
+    final m = mesh, n = b.mesh;
+    if (m == null || n == null || m.length != n.length) return b;
+    return FaceShape.fromMesh([for (var i = 0; i < m.length; i++) lerpO(m[i], n[i], t)]);
   }
 }
 
@@ -33,6 +58,15 @@ FaceShape? shapeOf(Face f, double w, double h) {
   final chinY = face.map((p) => p.dy).reduce(math.max);
   final cx = face.map((p) => p.dx).reduce((a, b) => a + b) / face.length;
   return FaceShape(face, le, re, lips, eyeY, chinY, cx);
+}
+
+FaceShape? shapeOfMesh(FaceMesh m, double w, double h) {
+  if (m.points.length < 468) return null;
+  final pts = List<Offset>.filled(468, Offset.zero);
+  for (final p in m.points) {
+    if (p.index >= 0 && p.index < 468) pts[p.index] = Offset(p.x / w, p.y / h);
+  }
+  return FaceShape.fromMesh(pts);
 }
 
 /// 두 손(손목·검지·새끼·엄지) 사이의 포털. 손이 둘 다 보여야 한다. w,h = 바로 세운 영상 크기.
@@ -72,15 +106,31 @@ class Sweep {
   }
 }
 
-const witchSkin = Color(0xFF7FB069);
-const witchLip = Color(0xFF1E2B1A);
+const witchSkin = Color(0xFF3FAE5A);
+
+// ---------------- 마녀 텍스처 (AI로 만든 초록 마녀 얼굴, assets/fx/witch.webp) ----------------
+
+ui.Image? witchTex;
+Uint8List? witchBytes;
+
+Future<void> loadWitch() async {
+  if (witchTex != null) return;
+  final data = await rootBundle.load('assets/fx/witch.webp');
+  witchBytes = data.buffer.asUint8List();
+  final codec = await ui.instantiateImageCodec(witchBytes!);
+  witchTex = (await codec.getNextFrame()).image;
+}
+
+Uint16List? _tris;
+Uint16List get _meshTris => _tris ??= Uint16List.fromList(meshTris);
 
 /// 미리보기 위에 그리는 초록 마녀 + 포털 테두리. 좌표는 상자 픽셀.
 class WitchPainter extends CustomPainter {
   final FaceShape? shape; // 상자 정규화
   final Rect? portal; // 상자 정규화
   final bool locked;
-  WitchPainter(this.shape, this.portal, this.locked);
+  final ui.Image? tex;
+  WitchPainter(this.shape, this.portal, this.locked, this.tex);
 
   @override
   void paint(Canvas c, Size s) {
@@ -89,71 +139,35 @@ class WitchPainter extends CustomPainter {
     final sh = shape;
     if (sh != null && (locked || pr != null)) {
       c.save();
-      if (!locked && pr != null) c.clipRect(pr);
-      final face = Path()..addPolygon([for (final p in sh.face) px(p)], true);
-      // 피부: 색만 초록으로(밝기는 그대로) + 살짝 덧칠
-      c.drawPath(
-        face,
-        Paint()
-          ..color = witchSkin
-          ..blendMode = BlendMode.color
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-      );
-      c.drawPath(
-        face,
-        Paint()
-          ..color = witchSkin.withValues(alpha: 0.22)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
-      );
-      for (final eye in [sh.leftEye, sh.rightEye]) {
-        if (eye.length < 4) continue;
-        final e = [for (final p in eye) px(p)];
-        final path = Path()..addPolygon(e, true);
-        c.drawPath(
-          path,
-          Paint()
-            ..color = Colors.white.withValues(alpha: 0.95)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5),
+      if (!locked && pr != null) c.clipRRect(RRect.fromRectAndRadius(pr, const Radius.circular(18)));
+      final t = tex;
+      if (sh.mesh != null && t != null) {
+        final tw = t.width.toDouble(), th = t.height.toDouble();
+        final v = ui.Vertices.raw(
+          VertexMode.triangles,
+          Float32List.fromList([
+            for (final p in sh.mesh!) ...[p.dx * s.width, p.dy * s.height],
+          ]),
+          textureCoordinates: Float32List.fromList([
+            for (var i = 0; i < witchUV.length; i += 2) ...[witchUV[i] * tw, witchUV[i + 1] * th],
+          ]),
+          indices: _meshTris,
         );
-        c.drawPath(
-          path,
+        c.drawVertices(
+          v,
+          BlendMode.srcOver,
           Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.2
-            ..color = Colors.black87,
+            ..shader = ImageShader(t, TileMode.clamp, TileMode.clamp, Matrix4.identity().storage, filterQuality: FilterQuality.medium)
+            ..filterQuality = FilterQuality.medium,
         );
-        // 속눈썹: 눈 윗선에서 바깥 위로
-        final cx = e.map((p) => p.dx).reduce((a, b) => a + b) / e.length, cy = e.map((p) => p.dy).reduce((a, b) => a + b) / e.length;
-        final ew = e.map((p) => p.dx).reduce(math.max) - e.map((p) => p.dx).reduce(math.min);
-        final lash = Paint()
-          ..color = Colors.black
-          ..strokeWidth = 2
-          ..strokeCap = StrokeCap.round;
-        for (final p in e.where((p) => p.dy <= cy)) {
-          final d = (p - Offset(cx, cy + ew * 0.3));
-          final n = d / d.distance;
-          c.drawLine(p, p + n * ew * 0.32, lash);
-        }
-        for (final p in e.where((p) => p.dy > cy + ew * 0.05)) {
-          final d = (p - Offset(cx, cy - ew * 0.2));
-          final n = d / d.distance;
-          c.drawLine(p, p + n * ew * 0.22, lash..strokeWidth = 1.5);
-        }
-      }
-      if (sh.lips.length >= 6) {
+      } else {
+        // 메시가 없으면(iOS 등) 피부색만 초록으로
         c.drawPath(
-          Path()..addPolygon([for (final p in sh.lips) px(p)], true),
+          Path()..addPolygon([for (final p in sh.face) px(p)], true),
           Paint()
-            ..color = witchLip.withValues(alpha: 0.85)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2),
+            ..color = witchSkin.withValues(alpha: 0.55)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
         );
-      }
-      // 뺨의 점
-      if (sh.leftEye.isNotEmpty) {
-        final e = sh.leftEye.map(px).toList();
-        final ex = e.map((p) => p.dx).reduce((a, b) => a + b) / e.length, ey = e.map((p) => p.dy).reduce((a, b) => a + b) / e.length;
-        final fh = (sh.chinY - sh.eyeY) * s.height;
-        c.drawCircle(Offset(ex, ey + fh * 0.55), math.max(2, fh * 0.03), Paint()..color = Colors.black87);
       }
       c.restore();
     }
@@ -181,11 +195,12 @@ class WitchPainter extends CustomPainter {
 
 // ---------------- 사진에 입히기 (현상 isolate) ----------------
 
-/// 사진 위 초록 마녀. 좌표는 바로 세운 사진 정규화. clip이 있으면 그 안만.
+/// 사진 위 초록 마녀. 좌표는 바로 세운 사진 정규화. clip이 있으면 그 안만. tex = witch.webp 바이트.
 class WitchJob {
   final List<FaceShape> faces;
   final Rect? clip;
-  const WitchJob(this.faces, this.clip);
+  final Uint8List? tex;
+  const WitchJob(this.faces, this.clip, this.tex);
 }
 
 bool _inPoly(double x, double y, List<Offset> p) {
@@ -196,63 +211,123 @@ bool _inPoly(double x, double y, List<Offset> p) {
   return inside;
 }
 
+/// 텍스처 이중선형 샘플 (r,g,b,a 0~1).
+(double, double, double, double) _sample(img.Image t, double x, double y) {
+  x = x.clamp(0, t.width - 1.001);
+  y = y.clamp(0, t.height - 1.001);
+  final x0 = x.floor(), y0 = y.floor();
+  final fx = x - x0, fy = y - y0;
+  final a = t.getPixel(x0, y0), b = t.getPixel(x0 + 1, y0), c = t.getPixel(x0, y0 + 1), d = t.getPixel(x0 + 1, y0 + 1);
+  double mix(num p, num q, num r, num s) => ((p * (1 - fx) + q * fx) * (1 - fy) + (r * (1 - fx) + s * fx) * fy) / 255;
+  return (mix(a.r, b.r, c.r, d.r), mix(a.g, b.g, c.g, d.g), mix(a.b, b.b, c.b, d.b), mix(a.a, b.a, c.a, d.a));
+}
+
 img.Image applyWitch(img.Image im, WitchJob j) {
   final w = im.width, h = im.height;
+  final clip = j.clip == null ? null : Rect.fromLTRB(j.clip!.left * w, j.clip!.top * h, j.clip!.right * w, j.clip!.bottom * h);
+  final tex = j.tex == null ? null : img.decodeImage(j.tex!);
   for (final s in j.faces) {
-    List<Offset> abs(List<Offset> l) => [for (final p in l) Offset(p.dx * w, p.dy * h)];
-    final face = abs(s.face), le = abs(s.leftEye), re = abs(s.rightEye), lips = abs(s.lips);
+    if (s.mesh != null && tex != null) {
+      _paintMesh(im, s.mesh!, tex, clip);
+      continue;
+    }
+    // 메시 없음: 피부만 초록 톤
+    final face = [for (final p in s.face) Offset(p.dx * w, p.dy * h)];
     final xs = face.map((p) => p.dx), ys = face.map((p) => p.dy);
     final x0 = xs.reduce(math.min).floor().clamp(0, w - 1), x1 = xs.reduce(math.max).ceil().clamp(0, w - 1);
     final y0 = ys.reduce(math.min).floor().clamp(0, h - 1), y1 = ys.reduce(math.max).ceil().clamp(0, h - 1);
-    final clip = j.clip == null ? null : Rect.fromLTRB(j.clip!.left * w, j.clip!.top * h, j.clip!.right * w, j.clip!.bottom * h);
     for (var y = y0; y <= y1; y++) {
       for (var x = x0; x <= x1; x++) {
         if (clip != null && !clip.contains(Offset(x.toDouble(), y.toDouble()))) continue;
         if (!_inPoly(x + 0.5, y + 0.5, face)) continue;
         final p = im.getPixel(x, y);
         final l = (0.3 * p.r + 0.59 * p.g + 0.11 * p.b) / 255;
-        if (le.length > 3 && _inPoly(x + 0.5, y + 0.5, le) || re.length > 3 && _inPoly(x + 0.5, y + 0.5, re)) {
-          p
-            ..r = 245
-            ..g = 247
-            ..b = 240;
-        } else if (lips.length > 5 && _inPoly(x + 0.5, y + 0.5, lips)) {
-          p
-            ..r = 30 + l * 30
-            ..g = 43 + l * 30
-            ..b = 26 + l * 25;
-        } else {
-          p
-            ..r = (witchSkin.r * 255 * (0.35 + 0.8 * l)).clamp(0, 255)
-            ..g = (witchSkin.g * 255 * (0.35 + 0.8 * l)).clamp(0, 255)
-            ..b = (witchSkin.b * 255 * (0.35 + 0.8 * l)).clamp(0, 255);
-        }
-      }
-    }
-    // 눈 테두리·속눈썹
-    final ink = img.ColorRgb8(15, 15, 15);
-    final th = math.max(1, (w / 500).round());
-    for (final e in [le, re]) {
-      if (e.length < 4) continue;
-      for (var i = 0; i < e.length; i++) {
-        final a = e[i], b = e[(i + 1) % e.length];
-        img.drawLine(im, x1: a.dx.round(), y1: a.dy.round(), x2: b.dx.round(), y2: b.dy.round(), color: ink, thickness: th + 1, antialias: true);
-      }
-      final cx = e.map((p) => p.dx).reduce((a, b) => a + b) / e.length, cy = e.map((p) => p.dy).reduce((a, b) => a + b) / e.length;
-      final ew = e.map((p) => p.dx).reduce(math.max) - e.map((p) => p.dx).reduce(math.min);
-      for (final p in e.where((p) => p.dy <= cy)) {
-        final d = p - Offset(cx, cy + ew * 0.3);
-        final q = p + d / d.distance * ew * 0.32;
-        img.drawLine(im, x1: p.dx.round(), y1: p.dy.round(), x2: q.dx.round(), y2: q.dy.round(), color: ink, thickness: th, antialias: true);
+        p
+          ..r = (witchSkin.r * 255 * (0.35 + 0.8 * l)).clamp(0, 255)
+          ..g = (witchSkin.g * 255 * (0.35 + 0.8 * l)).clamp(0, 255)
+          ..b = (witchSkin.b * 255 * (0.35 + 0.8 * l)).clamp(0, 255);
       }
     }
   }
   return im;
 }
 
+/// 삼각형마다 텍스처를 얼굴 메시에 맞춰 붙인다(원래 피부의 밝기 변화는 살짝 남김).
+void _paintMesh(img.Image im, List<Offset> mesh, img.Image tex, Rect? clip) {
+  final w = im.width, h = im.height;
+  final tw = tex.width.toDouble(), th = tex.height.toDouble();
+  final px = [for (final p in mesh) Offset(p.dx * w, p.dy * h)];
+  // 피부 평균 밝기(뺨·이마 몇 점) — 그늘·하이라이트를 조금 살린다
+  double lum(Offset p) {
+    final c = im.getPixel(p.dx.round().clamp(0, w - 1), p.dy.round().clamp(0, h - 1));
+    return (0.3 * c.r + 0.59 * c.g + 0.11 * c.b) / 255;
+  }
+
+  final ref = [50, 280, 151, 205, 425].map((i) => lum(px[i])).reduce((a, b) => a + b) / 5;
+  for (var t = 0; t < meshTris.length; t += 3) {
+    final ia = meshTris[t], ib = meshTris[t + 1], ic = meshTris[t + 2];
+    final a = px[ia], b = px[ib], c = px[ic];
+    final den = (b.dy - c.dy) * (a.dx - c.dx) + (c.dx - b.dx) * (a.dy - c.dy);
+    if (den.abs() < 1e-6) continue;
+    final x0 = math.max(0, [a.dx, b.dx, c.dx].reduce(math.min).floor()), x1 = math.min(w - 1, [a.dx, b.dx, c.dx].reduce(math.max).ceil());
+    final y0 = math.max(0, [a.dy, b.dy, c.dy].reduce(math.min).floor()), y1 = math.min(h - 1, [a.dy, b.dy, c.dy].reduce(math.max).ceil());
+    final ua = witchUV[ia * 2] * tw, va = witchUV[ia * 2 + 1] * th;
+    final ub = witchUV[ib * 2] * tw, vb = witchUV[ib * 2 + 1] * th;
+    final uc = witchUV[ic * 2] * tw, vc = witchUV[ic * 2 + 1] * th;
+    for (var y = y0; y <= y1; y++) {
+      final fy = y + 0.5;
+      for (var x = x0; x <= x1; x++) {
+        final fx = x + 0.5;
+        final l1 = ((b.dy - c.dy) * (fx - c.dx) + (c.dx - b.dx) * (fy - c.dy)) / den;
+        final l2 = ((c.dy - a.dy) * (fx - c.dx) + (a.dx - c.dx) * (fy - c.dy)) / den;
+        final l3 = 1 - l1 - l2;
+        if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
+        if (clip != null && !clip.contains(Offset(fx, fy))) continue;
+        final (r, g, bb, al) = _sample(tex, l1 * ua + l2 * ub + l3 * uc, l1 * va + l2 * vb + l3 * vc);
+        if (al <= 0.003) continue;
+        final p = im.getPixel(x, y);
+        final l = (0.3 * p.r + 0.59 * p.g + 0.11 * p.b) / 255;
+        final shade = (0.7 + 0.3 * (ref > 0.02 ? l / ref : 1)).clamp(0.55, 1.25);
+        p
+          ..r = (p.r * (1 - al) + (r * 255 * shade).clamp(0, 255) * al)
+          ..g = (p.g * (1 - al) + (g * 255 * shade).clamp(0, 255) * al)
+          ..b = (p.b * (1 - al) + (bb * 255 * shade).clamp(0, 255) * al);
+      }
+    }
+  }
+}
+
 // ---------------- 포즈 찾기 ----------------
 
 final _pose = PoseDetector(options: PoseDetectorOptions(mode: PoseDetectionMode.stream));
+
+final _meshLive = FaceMeshDetector(option: FaceMeshDetectorOptions.faceMesh);
+
+/// 영상 한 장에서 가장 큰 얼굴의 메시. Android만(ML Kit face mesh).
+Future<FaceShape?> meshForInput(InputImage input, double w, double h) async {
+  if (!Platform.isAndroid) return null;
+  try {
+    final ms = await _meshLive.processImage(input);
+    if (ms.isEmpty) return null;
+    final m = ms.reduce((a, b) => a.boundingBox.width > b.boundingBox.width ? a : b);
+    return shapeOfMesh(m, w, h);
+  } catch (e) {
+    debugPrint('얼굴 메시 실패: $e');
+    return null;
+  }
+}
+
+/// 사진 파일 속 얼굴들의 메시.
+Future<List<FaceShape>> meshesForFile(String path, double w, double h) async {
+  if (!Platform.isAndroid) return const [];
+  try {
+    final ms = await _meshLive.processImage(InputImage.fromFilePath(path));
+    return [for (final m in ms.take(4)) ?shapeOfMesh(m, w, h)];
+  } catch (e) {
+    debugPrint('사진 얼굴 메시 실패: $e');
+    return const [];
+  }
+}
 
 Future<Rect?> portalForInput(InputImage input, double w, double h) async {
   try {

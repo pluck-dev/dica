@@ -46,3 +46,4 @@ app.*.map.json
 dist.json
 research/_raw/
 research/_tmp/
+research/witch/*.task

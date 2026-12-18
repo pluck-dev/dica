@@ -174,13 +174,16 @@ Future<(List<Warp>, List<FaceShape>)> photoFaces(Uint8List jpeg, BeautyLevel lv,
     final faces = await _still.processImage(InputImage.fromFilePath(f.path));
     // 방향을 바로 세운 크기
     final dec = img.decodeJpg(jpeg);
+    if (dec == null) return (const <Warp>[], const <FaceShape>[]);
+    final o = img.bakeOrientation(dec);
+    final w = o.width.toDouble(), h = o.height.toDouble();
+    // 마녀는 얼굴 메시(468점)로, 안 되면 윤곽으로
+    var meshes = shapes ? await meshesForFile(f.path, w, h) : const <FaceShape>[];
     try {
       f.deleteSync();
     } catch (_) {}
-    if (dec == null || faces.isEmpty) return (const <Warp>[], const <FaceShape>[]);
-    final o = img.bakeOrientation(dec);
-    final w = o.width.toDouble(), h = o.height.toDouble();
-    return (lv.on ? [for (final face in faces.take(4)) ?warpForFace(face, w, h, lv)] : const <Warp>[], shapes ? [for (final face in faces.take(4)) ?shapeOf(face, w, h)] : const <FaceShape>[]);
+    if (shapes && meshes.isEmpty) meshes = [for (final face in faces.take(4)) ?shapeOf(face, w, h)];
+    return (lv.on ? [for (final face in faces.take(4)) ?warpForFace(face, w, h, lv)] : const <Warp>[], meshes);
   } catch (e) {
     debugPrint('얼굴 찾기 실패: $e');
     return (const <Warp>[], const <FaceShape>[]);
@@ -218,11 +221,14 @@ Future<FrameResult?> analyzeFrame(CameraImage im, CameraDescription cam, BeautyL
     final fi = frameInput(im, cam);
     if (fi == null) return null;
     final (input, w, h) = fi;
-    final faces = await _live.processImage(input);
+    // 얼굴 필터면 메시(마녀 텍스처용)와 손 포털, 보정이 켜져 있으면 윤곽(보정용)
+    final mesh = portal ? await meshForInput(input, w, h) : null;
+    final faces = lv.on || (portal && mesh == null) ? await _live.processImage(input) : const <Face>[];
     final Rect? pr = portal ? await portalForInput(input, w, h) : null;
-    if (faces.isEmpty) return pr == null ? null : FrameResult(null, null, pr);
-    final f = faces.reduce((a, b) => a.boundingBox.width > b.boundingBox.width ? a : b);
-    return FrameResult(lv.on ? warpForFace(f, w, h, lv) : null, shapeOf(f, w, h), pr);
+    final f = faces.isEmpty ? null : faces.reduce((a, b) => a.boundingBox.width > b.boundingBox.width ? a : b);
+    final shape = mesh ?? (f == null ? null : shapeOf(f, w, h));
+    if (shape == null && pr == null) return null;
+    return FrameResult(lv.on && f != null ? warpForFace(f, w, h, lv) : null, shape, pr);
   } catch (e) {
     debugPrint('영상 분석 실패: $e');
     return null;

@@ -78,6 +78,11 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     _rig.addListener(_onRig);
     _rig.start(preferFront: widget.face);
     loadBeautyShader();
+    if (widget.face) {
+      loadWitch().then((_) {
+        if (mounted) setState(() {});
+      });
+    }
     listPhotos().then((p) {
       if (p.isNotEmpty && mounted) setState(() => _last = p.first);
     });
@@ -327,7 +332,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         } else {
           _miss = 0;
           _liveWarp = w == null ? null : (_liveWarp == null ? w : _liveWarp!.lerpTo(w, 0.6));
-          _shape = s;
+          _shape = s == null ? null : (_shape == null ? s : _shape!.lerpTo(s, 0.7));
         }
         final p = r?.portal;
         if (p == null) {
@@ -372,7 +377,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     final m = _mapper(box);
     if (!_witch || m == null) return const SizedBox.shrink();
     return IgnorePointer(
-      child: CustomPaint(size: box, painter: WitchPainter(_shape?.map(m.$1), _portal == null ? null : mapRect(_portal!, m.$1), _sweep.locked)),
+      child: CustomPaint(size: box, painter: WitchPainter(_shape?.map(m.$1), _portal == null ? null : mapRect(_portal!, m.$1), _sweep.locked, witchTex)),
     );
   }
 
@@ -437,7 +442,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
           final (warps, shapes) = await photoFaces(raw, beauty, shapes: witchOn);
           final out = await compute(
             develop,
-            DevelopJob(raw, film.id, stamp, flash, time, mirror: mirror, aspect: aspect, warps: warps, witch: witchOn && shapes.isNotEmpty ? WitchJob(shapes, clip) : null),
+            DevelopJob(raw, film.id, stamp, flash, time, mirror: mirror, aspect: aspect, warps: warps, witch: witchOn && shapes.isNotEmpty ? WitchJob(shapes, clip, witchBytes) : null),
           );
           final (file, ok) = await savePhoto(out);
           if (!mounted) return;

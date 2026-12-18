@@ -1,10 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show Rect;
 
 import 'package:dica/beauty.dart';
 import 'package:dica/facefx.dart';
-import 'package:flutter/painting.dart' show Offset;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:image/image.dart' as img;
@@ -12,7 +12,11 @@ import 'package:image/image.dart' as img;
 /// 타원 얼굴 윤곽을 가짜로 만들어 보정 방향·세기를 본다. 결과는 test/shots/beauty.png.
 Face fakeFace(double cx, double cy, double rx, double ry) {
   final pts = [for (var i = 0; i < 36; i++) math.Point<int>((cx + rx * math.sin(i / 36 * 2 * math.pi)).round(), (cy - ry * math.cos(i / 36 * 2 * math.pi)).round())];
-  final nose = [math.Point<int>((cx - rx * 0.22).round(), (cy + ry * 0.18).round()), math.Point<int>(cx.round(), (cy + ry * 0.22).round()), math.Point<int>((cx + rx * 0.22).round(), (cy + ry * 0.18).round())];
+  final nose = [
+    math.Point<int>((cx - rx * 0.22).round(), (cy + ry * 0.18).round()),
+    math.Point<int>(cx.round(), (cy + ry * 0.22).round()),
+    math.Point<int>((cx + rx * 0.22).round(), (cy + ry * 0.18).round()),
+  ];
   final bridge = [math.Point<int>(cx.round(), (cy - ry * 0.2).round()), math.Point<int>(cx.round(), (cy + ry * 0.05).round())];
   return Face(
     boundingBox: Rect.fromLTRB(cx - rx, cy - ry, cx + rx, cy + ry),
@@ -77,27 +81,36 @@ void main() {
     File('test/shots/beauty.png').writeAsBytesSync(img.encodePng(img.copyResize(sheet, width: 1600)));
   });
 
-  test('초록 마녀: 포털 안만 바뀌고, 고정이면 얼굴 전체', () {
-    const w = 600, h = 800;
-    List<Offset> ell(double cx, double cy, double rx, double ry, int n) => [for (var i = 0; i < n; i++) Offset((cx + rx * math.cos(i / n * 2 * math.pi)) / w, (cy + ry * math.sin(i / n * 2 * math.pi)) / h)];
-    final shape = FaceShape(ell(300, 380, 170, 230, 36), ell(235, 330, 40, 16, 16), ell(365, 330, 40, 16, 16), ell(300, 500, 60, 18, 20), 330 / h, 610 / h, 0.5);
-    img.Image skin() {
-      final im = img.Image(width: w, height: h);
-      img.fill(im, color: img.ColorRgb8(60, 60, 70));
-      img.fillCircle(im, x: 300, y: 380, radius: 200, color: img.ColorRgb8(225, 180, 150));
-      return im;
+  test('초록 마녀: AI 마녀 얼굴을 메시로 입힘 — 포털 안만, 고정이면 얼굴 전체 (AI 모델 사진 2장)', () {
+    final tex = File('assets/fx/witch.webp').readAsBytesSync();
+    final lms = jsonDecode(File('test/witch_demo_landmarks.json').readAsStringSync()) as Map<String, dynamic>;
+    final rows = <img.Image>[];
+    for (final (name, portal) in const [('demo1.png', Rect.fromLTRB(0.1, 0.3, 0.9, 0.5)), ('demo2.png', Rect.fromLTRB(0.1, 0.27, 0.9, 0.45))]) {
+      final src = img.decodePng(File('research/witch/$name').readAsBytesSync())!;
+      final w = src.width.toDouble(), h = src.height.toDouble();
+      final pts = [for (final p in lms[name] as List) Offset((p[0] as num) / w, (p[1] as num) / h)];
+      final shape = FaceShape.fromMesh(pts);
+      final half = applyWitch(src.clone(), WitchJob([shape], portal, tex));
+      final full = applyWitch(src.clone(), WitchJob([shape], null, tex));
+      // 고정이면 뺨(메시 205번)이 초록, 포털 아래 턱(152번 위쪽)은 포털일 때 원래 피부
+      Offset at(int i) => Offset(pts[i].dx * w, pts[i].dy * h);
+      final cheek = full.getPixel(at(205).dx.round(), at(205).dy.round());
+      expect(cheek.g, greaterThan(cheek.r));
+      final chin = at(152) + const Offset(0, -12);
+      final hc = half.getPixel(chin.dx.round(), chin.dy.round());
+      expect(hc.r, greaterThan(hc.g));
+      // 포털 테두리
+      final pr = Rect.fromLTRB(portal.left * w, portal.top * h, portal.right * w, portal.bottom * h);
+      img.drawRect(half, x1: pr.left.round(), y1: pr.top.round(), x2: pr.right.round(), y2: pr.bottom.round(), color: img.ColorRgb8(156, 255, 107), thickness: 4, radius: 18);
+      rows.add(img.copyResize(src, width: 400));
+      rows.add(img.copyResize(half, width: 400));
+      rows.add(img.copyResize(full, width: 400));
     }
-
-    final half = applyWitch(skin(), WitchJob([shape], Rect.fromLTRB(0, 0.3, 1, 0.5)));
-    final full = applyWitch(skin(), WitchJob([shape], null));
-    // 포털 안(뺨 y=0.4)은 초록, 포털 밖(턱 y=0.7)은 원래 피부
-    expect(half.getPixel(200, 320).g, greaterThan(half.getPixel(200, 320).r));
-    expect(half.getPixel(300, 560).r, greaterThan(half.getPixel(300, 560).g));
-    expect(full.getPixel(300, 560).g, greaterThan(full.getPixel(300, 560).r));
-    final sheet = img.Image(width: w * 3, height: h);
-    img.compositeImage(sheet, skin(), dstX: 0);
-    img.compositeImage(sheet, half, dstX: w);
-    img.compositeImage(sheet, full, dstX: w * 2);
-    File('test/shots/witch.png').writeAsBytesSync(img.encodePng(img.copyResize(sheet, width: 1200)));
+    final rh = rows.first.height;
+    final sheet = img.Image(width: 1200, height: rh * 2);
+    for (var i = 0; i < rows.length; i++) {
+      img.compositeImage(sheet, rows[i], dstX: (i % 3) * 400, dstY: (i ~/ 3) * rh);
+    }
+    File('test/shots/witch.png').writeAsBytesSync(img.encodePng(sheet));
   });
 }
