@@ -4,3 +4,9 @@
 - 서명: 번들 kr.pluck.dica(bundleId H2DABNT8PL), 프로필 "Dica App Store"(M5BP2JWJD4), 퐁돌과 같은 배포 인증서·API 키(PP5Y833KK3)를 저장소 시크릿에 넣음. Release만 수동 서명.
 - 함정: App Store Connect 앱 레코드는 API로 못 만든다(apps CREATE 403) → 웹에서 Apple 로그인 후 '새로운 앱'. 레코드가 없으면 업로드 단계에서 "Unable to find App Store Connect app".
 - 2026-12-18 완료: 앱 레코드 "DICA 디카 필름"(6848988243) 웹에서 생성, 내부 그룹 "내부 테스터"(a571d716…) + admin·oyoujin97 INVITED. 업로드 전에 betaAppLocalizations(ko, 설명·피드백 메일)가 있어야 업로드 액션이 거부하지 않는다. 테스터는 빌드 VALID 뒤 POST /v1/betaTesterInvitations로 초대가 나간다. 빌드 번호 = 10 + run 번호.
+
+# 2.0 구조: 모드 분리 · 색/질감 엔진 · 움짤 (2026-12-18)
+- 홈에서 모드(디카 촬영 / 네컷 사진관)를 먼저 고르고 카메라를 고른다. 두 흐름은 화면이 완전히 따로(camera_screen.dart / booth.dart). 디자인은 전부 종이색 키오스크 한 가지(ui.dart 토큰) — 어두운 화면을 섞지 말 것(사용자가 "메인이랑 세부 디자인이 다르다"고 지적).
+- 사용자 지적 "디카마다 차이가 없다" → look.dart는 색(WB·채널 섞기·S곡선·갈라 물들이기)만이 아니라 질감(처리 화소 res, bloom/halation, 색수차, 입자 크기, 비네팅, JPEG 뭉개기, 빛샘, 렌즈 흐림)까지 필름마다 다르게. 테스트 "카메라마다 색이 눈에 띄게 다르다"가 평균색 차이로 지킨다. 비교 시트: DICA_SAMPLE=<사진> flutter test test/look_sheet_test.dart.
+- 미리보기 색은 develop 색을 5x4 행렬로 최소제곱 근사(Film.previewMatrix) + FilmLook 위젯(흐림·비네팅·빛샘·움직이는 입자). 색 값을 바꾸면 미리보기도 저절로 따라간다.
+- 네컷 움짤 = 촬영 과정 빨리감기: 촬영 중 startImageStream으로 0.3초마다 작게 떠 두고(timelapse.dart, 센서 방향 회전·셀카 뒤집기), 카운트다운 숫자·셔터 흰 화면·컷 번호를 그려 GIF로, 끝에 완성 프레임. 그래서 CameraController는 Android yuv420 / iOS bgra8888 형식으로 연다(사진은 takePicture JPEG 그대로). 실기기 검증 전.
