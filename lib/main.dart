@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
@@ -58,15 +59,15 @@ Future<Directory> photoDir() async {
 
 Future<List<File>> listPhotos() async {
   final d = await photoDir();
-  final files = d.listSync().whereType<File>().where((f) => f.path.endsWith('.jpg')).toList();
+  final files = d.listSync().whereType<File>().where((f) => f.path.endsWith('.jpg') || f.path.endsWith('.gif')).toList();
   files.sort((a, b) => b.path.compareTo(a.path));
   return files;
 }
 
 /// 앱 안에 저장하고 갤러리 "디카" 앨범에도. 갤러리 저장에 실패하면 false.
-Future<(File, bool)> savePhoto(Uint8List bytes) async {
+Future<(File, bool)> savePhoto(Uint8List bytes, {String ext = 'jpg'}) async {
   final dir = await photoDir();
-  final file = File('${dir.path}/DICA_${DateTime.now().millisecondsSinceEpoch}.jpg');
+  final file = File('${dir.path}/DICA_${DateTime.now().millisecondsSinceEpoch}.$ext');
   await file.writeAsBytes(bytes);
   try {
     if (!await Gal.hasPermission(toAlbum: true)) await Gal.requestPermission(toAlbum: true);
@@ -74,6 +75,34 @@ Future<(File, bool)> savePhoto(Uint8List bytes) async {
     return (file, true);
   } catch (_) {
     return (file, false);
+  }
+}
+
+/// 촬영 설정(프레임 단계에서 고른 것).
+class ShootPlan {
+  final Camera cam;
+  final Film film;
+  final Layout layout;
+  final FrameColor color;
+  final int delay; // 컷마다 세는 초
+  final bool pick; // 넉넉히 찍고 골라 담기
+  final String message; // 프레임 아래 문구
+  const ShootPlan({required this.cam, required this.film, required this.layout, required this.color, this.delay = 3, this.pick = true, this.message = ''});
+
+  /// 인생네컷 기계처럼 넉넉히 찍는 장수(4컷이면 8장).
+  int get shots => !pick || layout.single ? layout.cuts : (layout.cuts >= 6 ? 8 : math.min(layout.cuts * 2, 8));
+}
+
+/// 고른 컷으로 프레임을 만들어 저장하고 완성 화면으로.
+Future<void> finishFrame(BuildContext context, ShootPlan plan, List<Uint8List> chosen, List<Uint8List> all, {bool replace = false}) async {
+  final framed = await compose(chosen, plan.layout, plan.color, cam: plan.cam, film: plan.film, time: DateTime.now(), message: plan.message);
+  final (file, ok) = await savePhoto(framed);
+  if (!context.mounted) return;
+  final route = MaterialPageRoute(builder: (_) => ResultScreen(file: file, savedToGallery: ok, shots: all));
+  if (replace) {
+    await Navigator.of(context).pushReplacement(route);
+  } else {
+    await Navigator.of(context).push(route);
   }
 }
 
@@ -109,7 +138,7 @@ class BracketButton extends StatelessWidget {
   }
 }
 
-/// 위쪽 단계 줄: CAMERA · FILM · FRAME · SHOOT · FINISH
+/// 위쪽 단계 줄: CAMERA · FILM · FRAME · SHOOT · SELECT · FINISH
 class StepBar extends StatelessWidget {
   final int current;
   final bool dark;
@@ -120,6 +149,7 @@ class StepBar extends StatelessWidget {
     ('FILM', Icons.camera_roll_outlined),
     ('FRAME', Icons.grid_view_rounded),
     ('SHOOT', Icons.center_focus_strong_outlined),
+    ('SELECT', Icons.touch_app_outlined),
     ('FINISH', Icons.auto_awesome_outlined),
   ];
 
@@ -227,6 +257,17 @@ class _KioskScreenState extends State<KioskScreen> {
   Film? _film;
   Layout _layout = layouts[1];
   FrameColor _color = frameColors.first;
+  int _delay = 3;
+  bool _pick = true;
+  final _msg = TextEditingController();
+
+  @override
+  void dispose() {
+    _msg.dispose();
+    super.dispose();
+  }
+
+  ShootPlan get _plan => ShootPlan(cam: _cam!, film: _film!, layout: _layout, color: _color, delay: _delay, pick: _pick, message: _msg.text);
 
   int get _step => _film == null ? 0 : 2;
 
@@ -246,7 +287,7 @@ class _KioskScreenState extends State<KioskScreen> {
 
   void _start() {
     Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => ShootScreen(cam: _cam!, film: _film!, layout: _layout, color: _color),
+      builder: (_) => ShootScreen(plan: _plan),
     ));
   }
 
@@ -284,6 +325,18 @@ class _KioskScreenState extends State<KioskScreen> {
       ),
     );
   }
+
+  Widget _chip(String label, bool on, VoidCallback onTap) => GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(color: on ? kInk : Colors.white, border: Border.all(color: on ? kInk : Colors.black12)),
+          child: Text(label, style: mono(13, color: on ? Colors.white : kInk, bold: on)),
+        ),
+      );
 
   Widget _cameraStep() {
     return ListView(
@@ -379,9 +432,46 @@ class _KioskScreenState extends State<KioskScreen> {
                 ),
             ]),
           ],
-          const SizedBox(height: 18),
+          if (!_layout.single) ...[
+            const SizedBox(height: 22),
+            Text('TIMER', style: mono(13, color: kMute, spacing: 2)),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, children: [
+              for (final t in const [3, 5, 10]) _chip('$t초', _delay == t, () => setState(() => _delay = t)),
+            ]),
+            const SizedBox(height: 22),
+            Text('SHOTS', style: mono(13, color: kMute, spacing: 2)),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              _chip('넉넉히 ${ShootPlan(cam: _cam!, film: _film!, layout: _layout, color: _color).shots}장 → 골라 담기', _pick, () => setState(() => _pick = true)),
+              _chip('딱 ${_layout.cuts}장', !_pick, () => setState(() => _pick = false)),
+            ]),
+            const SizedBox(height: 22),
+            Text('MESSAGE', style: mono(13, color: kMute, spacing: 2)),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _msg,
+              maxLength: 18,
+              style: mono(15),
+              decoration: InputDecoration(
+                hintText: '프레임 아래 문구 (예: 부산 데이트 ♥)',
+                hintStyle: mono(13, color: kMute),
+                filled: true,
+                fillColor: Colors.white,
+                isDense: true,
+                border: const OutlineInputBorder(borderRadius: BorderRadius.zero, borderSide: BorderSide(color: Colors.black12)),
+                enabledBorder: const OutlineInputBorder(borderRadius: BorderRadius.zero, borderSide: BorderSide(color: Colors.black12)),
+                focusedBorder: const OutlineInputBorder(borderRadius: BorderRadius.zero, borderSide: BorderSide(color: kInk, width: 1.4)),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
           Text(
-            _layout.single ? '한 번 누를 때마다 한 장씩 찍어요.' : '시작하면 3초마다 한 장씩 ${_layout.cuts}장을 연달아 찍고 프레임으로 만들어 드려요.',
+            _layout.single
+                ? '한 번 누를 때마다 한 장씩 찍어요.'
+                : _pick
+                    ? '시작하면 $_delay초씩 세며 ${_plan.shots}장을 찍어요. 다 찍으면 마음에 드는 ${_layout.cuts}장을 골라 프레임에 담아요.'
+                    : '시작하면 $_delay초씩 세며 ${_layout.cuts}장을 찍고 바로 프레임으로 만들어요.',
             style: mono(11.5, color: kMute, height: 1.5),
           ),
         ]),
@@ -509,11 +599,11 @@ class _FilmSheetState extends State<FilmSheet> {
 // ---------------- 촬영 ----------------
 
 class ShootScreen extends StatefulWidget {
-  final Camera cam;
-  final Film film;
-  final Layout layout;
-  final FrameColor color;
-  const ShootScreen({super.key, required this.cam, required this.film, required this.layout, required this.color});
+  final ShootPlan plan;
+  const ShootScreen({super.key, required this.plan});
+
+  Camera get cam => plan.cam;
+  Film get film => plan.film;
 
   @override
   State<ShootScreen> createState() => _ShootScreenState();
@@ -534,7 +624,8 @@ class _ShootScreenState extends State<ShootScreen> with WidgetsBindingObserver {
   String? _error;
   bool _closed = false;
 
-  Layout get _l => widget.layout;
+  Layout get _l => widget.plan.layout;
+  int get _total => widget.plan.shots;
 
   @override
   void initState() {
@@ -647,15 +738,15 @@ class _ShootScreenState extends State<ShootScreen> with WidgetsBindingObserver {
     try {
       if (_l.single) {
         final raw = await _snap();
-        final out = await compute(develop, DevelopJob(raw, widget.film.id, _stamp, _flash, DateTime.now()));
+        final out = await compute(develop, DevelopJob(raw, widget.film.id, _stamp, _flash, DateTime.now(), mirror: _front));
         final (file, ok) = await savePhoto(out);
         if (!mounted) return;
         setState(() => _last = file);
         if (!ok) _toast('앱 안에는 저장했어요. 갤러리 저장은 권한이 필요해요');
       } else {
         final jobs = <Future<Uint8List>>[];
-        for (var i = 0; i < _l.cuts; i++) {
-          for (var n = 3; n >= 1; n--) {
+        for (var i = 0; i < _total; i++) {
+          for (var n = widget.plan.delay; n >= 1; n--) {
             if (_closed) return;
             setState(() => _count = n);
             HapticFeedback.selectionClick();
@@ -664,20 +755,21 @@ class _ShootScreenState extends State<ShootScreen> with WidgetsBindingObserver {
           if (_closed) return;
           setState(() => _count = null);
           final raw = await _snap();
-          jobs.add(compute(develop, DevelopJob(raw, widget.film.id, false, _flash, DateTime.now())));
+          jobs.add(compute(develop, DevelopJob(raw, widget.film.id, false, _flash, DateTime.now(), mirror: _front)));
           setState(() => _taken = i + 1);
           await Future.delayed(const Duration(milliseconds: 350));
         }
         setState(() => _count = 0); // 만드는 중
         final shots = await Future.wait(jobs);
-        final framed = await compose(shots, _l, widget.color, cam: widget.cam, film: widget.film, time: DateTime.now());
-        final (file, ok) = await savePhoto(framed);
         if (!mounted) return;
-        setState(() {
-          _last = file;
-          _count = null;
-        });
-        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ResultScreen(file: file, savedToGallery: ok)));
+        if (_total > _l.cuts) {
+          setState(() => _count = null);
+          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => SelectScreen(plan: widget.plan, shots: shots)));
+        } else {
+          await finishFrame(context, widget.plan, shots, shots);
+        }
+        final p = await listPhotos();
+        if (mounted) setState(() => _last = p.isEmpty ? null : p.first);
       }
     } catch (e) {
       if (mounted) _toast('못 찍었어요: $e');
@@ -740,7 +832,7 @@ class _ShootScreenState extends State<ShootScreen> with WidgetsBindingObserver {
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  for (var i = 0; i < _l.cuts; i++)
+                  for (var i = 0; i < _total; i++)
                     Container(
                       width: 10,
                       height: 10,
@@ -830,6 +922,8 @@ class _ShootScreenState extends State<ShootScreen> with WidgetsBindingObserver {
               style: const TextStyle(color: kOrange, fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: 1.5, shadows: [Shadow(color: Color(0xAAFF5A00), blurRadius: 6)])),
         ),
       Positioned(left: 12, top: 10, child: Text('${_flash ? '⚡ ' : ''}${widget.film.name}', style: mono(12, color: Colors.white70))),
+      if (!_l.single && _running && _count != 0)
+        Positioned(right: 12, top: 10, child: Text('${math.min(_taken + 1, _total)} / $_total', style: mono(14, color: Colors.white, bold: true))),
       if (_count != null)
         Container(
           color: Colors.black26,
@@ -888,27 +982,176 @@ class _Toggle extends StatelessWidget {
       );
 }
 
-// ---------------- 완성 ----------------
+// ---------------- 고르기 ----------------
 
-class ResultScreen extends StatelessWidget {
-  final File file;
-  final bool savedToGallery;
-  const ResultScreen({super.key, required this.file, required this.savedToGallery});
+/// 인생네컷 기계의 SELECT: 넉넉히 찍은 컷 중에 프레임에 넣을 걸 순서대로 고른다.
+class SelectScreen extends StatefulWidget {
+  final ShootPlan plan;
+  final List<Uint8List> shots;
+  const SelectScreen({super.key, required this.plan, required this.shots});
+
+  @override
+  State<SelectScreen> createState() => _SelectScreenState();
+}
+
+class _SelectScreenState extends State<SelectScreen> {
+  final List<int> _chosen = [];
+  bool _busy = false;
+
+  int get _need => widget.plan.layout.cuts;
+
+  void _tap(int i) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (_chosen.contains(i)) {
+        _chosen.remove(i);
+      } else if (_chosen.length < _need) {
+        _chosen.add(i);
+      }
+    });
+  }
+
+  Future<void> _done() async {
+    if (_chosen.length != _need || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await finishFrame(context, widget.plan, [for (final i in _chosen) widget.shots[i]], widget.shots, replace: true);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('프레임을 못 만들었어요: $e')));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final full = _chosen.length == _need;
     return Scaffold(
       backgroundColor: kPaper,
       body: SafeArea(
         child: Column(children: [
           const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: StepBar(current: 4)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 6),
+            child: Row(children: [
+              Expanded(child: Text('> SELECT ${_chosen.length} / $_need <', style: mono(18, bold: true))),
+              if (_chosen.isNotEmpty) TextButton(onPressed: () => setState(_chosen.clear), child: Text('다시 고르기', style: mono(13, color: kTeal))),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Align(alignment: Alignment.centerLeft, child: Text('넣을 사진을 순서대로 눌러 주세요. 다시 누르면 빠져요.', style: mono(12, color: kMute))),
+          ),
+          Expanded(
+            child: GridView.builder(
+              padding: const EdgeInsets.all(14),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 3 / 4),
+              itemCount: widget.shots.length,
+              itemBuilder: (_, i) {
+                final n = _chosen.indexOf(i);
+                final on = n >= 0;
+                return GestureDetector(
+                  onTap: () => _tap(i),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    padding: EdgeInsets.all(on ? 5 : 3),
+                    color: on ? kInk : Colors.white,
+                    child: Stack(fit: StackFit.expand, children: [
+                      Image.memory(widget.shots[i], fit: BoxFit.cover, cacheWidth: 400, gaplessPlayback: true),
+                      if (!on && full) Container(color: Colors.white54),
+                      if (on)
+                        Positioned(
+                          left: 6,
+                          top: 6,
+                          child: Container(
+                            width: 30,
+                            height: 30,
+                            alignment: Alignment.center,
+                            color: kOrange,
+                            child: Text('${n + 1}', style: mono(16, color: Colors.white, bold: true)),
+                          ),
+                        ),
+                    ]),
+                  ),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+            child: Row(children: [
+              GestureDetector(onTap: _busy ? null : () => Navigator.pop(context), child: Text('◀ 다시 찍기', style: mono(14))),
+              const Spacer(),
+              _busy
+                  ? Row(children: [
+                      const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2, color: kTeal)),
+                      const SizedBox(width: 10),
+                      Text('프레임 만드는 중', style: mono(13)),
+                    ])
+                  : Opacity(opacity: full ? 1 : 0.35, child: BracketButton('PRINT!', onTap: _done, size: 20)),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+// ---------------- 완성 ----------------
+
+class ResultScreen extends StatefulWidget {
+  final File file;
+  final bool savedToGallery;
+  /// 찍은 컷 전부(움짤 만들 때 씀).
+  final List<Uint8List> shots;
+  const ResultScreen({super.key, required this.file, required this.savedToGallery, this.shots = const []});
+
+  @override
+  State<ResultScreen> createState() => _ResultScreenState();
+}
+
+class _ResultScreenState extends State<ResultScreen> {
+  File? _gif;
+  bool _making = false;
+
+  Future<void> _makeGif() async {
+    if (_gif != null) {
+      await SharePlus.instance.share(ShareParams(files: [XFile(_gif!.path)]));
+      return;
+    }
+    setState(() => _making = true);
+    try {
+      final bytes = await compute(makeGif, widget.shots);
+      final (f, _) = await savePhoto(bytes, ext: 'gif');
+      if (!mounted) return;
+      setState(() => _gif = f);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('움짤도 앨범에 저장했어요. 한 번 더 누르면 보내요', style: mono(13, color: Colors.white)),
+        behavior: SnackBarBehavior.floating,
+      ));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('움짤을 못 만들었어요: $e')));
+    } finally {
+      if (mounted) setState(() => _making = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final file = widget.file, savedToGallery = widget.savedToGallery;
+    return Scaffold(
+      backgroundColor: kPaper,
+      body: SafeArea(
+        child: Column(children: [
+          const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: StepBar(current: 5)),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.all(22),
               child: Center(
                 child: DecoratedBox(
                   decoration: const BoxDecoration(boxShadow: [BoxShadow(color: Color(0x40000000), blurRadius: 22, offset: Offset(0, 10))]),
-                  child: Image.file(file),
+                  child: Image.file(_gif ?? file),
                 ),
               ),
             ),
@@ -918,6 +1161,10 @@ class ResultScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
               BracketButton('보내기', size: 15, onTap: () => SharePlus.instance.share(ShareParams(files: [XFile(file.path)]))),
+              if (widget.shots.length > 1)
+                _making
+                    ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2, color: kTeal))
+                    : BracketButton(_gif == null ? '움짤' : '움짤 보내기', size: 15, onTap: _makeGif),
               BracketButton('다시 찍기', size: 15, onTap: () => Navigator.pop(context)),
               BracketButton('처음으로', size: 15, onTap: () => Navigator.of(context).popUntil((r) => r.isFirst)),
             ]),

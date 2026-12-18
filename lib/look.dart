@@ -203,7 +203,9 @@ class DevelopJob {
   final bool stamp;
   final bool flash;
   final DateTime time;
-  const DevelopJob(this.bytes, this.filmId, this.stamp, this.flash, this.time);
+  /// 셀카는 화면에 보이던 대로 좌우를 뒤집는다(거울처럼).
+  final bool mirror;
+  const DevelopJob(this.bytes, this.filmId, this.stamp, this.flash, this.time, {this.mirror = false});
 }
 
 /// 한 픽셀(0~1 RGB)에 필름 색을 입힌다. 결과도 0~1로 자른다(넘쳐서 색이 뒤집히지 않게).
@@ -250,6 +252,7 @@ Uint8List develop(DevelopJob j) {
   final f = filmById(j.filmId);
   var im = img.decodeImage(j.bytes)!;
   im = img.bakeOrientation(im);
+  if (j.mirror) im = img.flipHorizontal(im);
   final targetW = (im.height * 3 / 4).round();
   if (im.width > targetW) {
     im = img.copyCrop(im, x: (im.width - targetW) ~/ 2, y: 0, width: targetW, height: im.height);
@@ -301,4 +304,15 @@ class EncodeJob {
 Uint8List encodeRgba(EncodeJob j) {
   final im = img.Image.fromBytes(width: j.width, height: j.height, bytes: j.rgba.buffer, numChannels: 4, order: img.ChannelOrder.rgba);
   return img.encodeJpg(im.convert(numChannels: 3), quality: 92);
+}
+
+/// 찍은 컷들을 이어 붙인 움짤(GIF). 인생네컷 기계가 주는 영상처럼.
+Uint8List makeGif(List<Uint8List> shots) {
+  final enc = img.GifEncoder(repeat: 0, samplingFactor: 20);
+  for (final b in shots) {
+    var im = img.decodeJpg(b)!;
+    im = img.copyResize(im, width: 360, interpolation: img.Interpolation.average);
+    enc.addFrame(im, duration: 45);
+  }
+  return enc.finish()!;
 }
