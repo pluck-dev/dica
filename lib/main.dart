@@ -28,7 +28,7 @@ class DicaApp extends StatelessWidget {
         title: '디카',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(brightness: Brightness.dark, scaffoldBackgroundColor: kBody, colorSchemeSeed: kOrange, useMaterial3: true),
-        home: const CameraScreen(),
+        home: const PickerScreen(),
       );
 }
 
@@ -46,7 +46,8 @@ Future<List<File>> listPhotos() async {
 }
 
 class CameraScreen extends StatefulWidget {
-  const CameraScreen({super.key});
+  final Dica dica;
+  const CameraScreen({super.key, required this.dica});
 
   @override
   State<CameraScreen> createState() => _CameraScreenState();
@@ -58,7 +59,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   int _camIndex = 0;
   bool _flash = true;
   bool _stamp = true;
-  Look _look = Look.ccd;
+  late final Dica _dica = widget.dica;
+  bool _mono = false;
   bool _busy = false;
   bool _screenFlash = false;
   File? _last;
@@ -151,7 +153,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
       if (_screenFlash) setState(() => _screenFlash = false);
       final bytes = await File(shot.path).readAsBytes();
       final now = DateTime.now();
-      final out = await compute(develop, DevelopJob(bytes, _look, _stamp, _flash, _front, now));
+      final out = await compute(develop, DevelopJob(bytes, _dica.id, _stamp, _flash, _mono, now));
       final dir = await photoDir();
       final name = 'DICA_${now.millisecondsSinceEpoch}.jpg';
       final file = File('${dir.path}/$name');
@@ -200,14 +202,13 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
               child: Row(children: [
+                _Pill(icon: Icons.photo_camera_rounded, text: _dica.name, on: true, onTap: () => Navigator.of(context).pop()),
+                const Spacer(),
                 _Pill(icon: _flash ? Icons.flash_on_rounded : Icons.flash_off_rounded, text: _flash ? '플래시' : '끔', on: _flash, onTap: () => setState(() => _flash = !_flash)),
                 const SizedBox(width: 8),
                 _Pill(icon: Icons.calendar_today_rounded, text: '날짜', on: _stamp, onTap: () => setState(() => _stamp = !_stamp)),
-                const Spacer(),
-                _Pill(icon: Icons.palette_outlined, text: _look.label, on: true, onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() => _look = Look.values[(_look.index + 1) % Look.values.length]);
-                }),
+                const SizedBox(width: 8),
+                _Pill(icon: Icons.filter_b_and_w_rounded, text: '흑백', on: _mono, onTap: () => setState(() => _mono = !_mono)),
               ]),
             ),
             // 화면 (4:3, 옛 디카 액정처럼)
@@ -292,7 +293,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
           child: SizedBox(
             width: w,
             height: h,
-            child: ColorFiltered(colorFilter: ColorFilter.matrix(_look.previewMatrix), child: CameraPreview(c)),
+            child: ColorFiltered(colorFilter: ColorFilter.matrix(_mono ? kMonoMatrix : _dica.previewMatrix), child: CameraPreview(c)),
           ),
         ),
       ),
@@ -312,9 +313,105 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
       Positioned(
         left: 12,
         top: 10,
-        child: Text(_flash ? '⚡ ${_look.label}' : _look.label, style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
+        child: Text('${_flash ? '⚡ ' : ''}${_dica.name}${_mono ? ' · 흑백' : ''}', style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
       ),
     ]);
+  }
+}
+
+const kMonoMatrix = <double>[
+  0.2126 * 1.2, 0.7152 * 1.2, 0.0722 * 1.2, 0, -25.6,
+  0.2126 * 1.2, 0.7152 * 1.2, 0.0722 * 1.2, 0, -25.6,
+  0.2126 * 1.2, 0.7152 * 1.2, 0.0722 * 1.2, 0, -25.6,
+  0, 0, 0, 1, 0,
+];
+
+/// 첫 화면: 어떤 디카로 찍을지 고르기.
+class PickerScreen extends StatelessWidget {
+  const PickerScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: CustomScrollView(slivers: [
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 24, 20, 6),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('어떤 디카로 찍을까요?', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                SizedBox(height: 6),
+                Text('기종마다 색감·밝은 곳 표현·선명도가 달라요', style: TextStyle(color: Colors.white54)),
+              ]),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+            sliver: SliverGrid.builder(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 0.74),
+              itemCount: dicas.length,
+              itemBuilder: (_, i) => _DicaCard(d: dicas[i]),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _DicaCard extends StatelessWidget {
+  final Dica d;
+  const _DicaCard({required this.d});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = d.body.computeLuminance() < 0.3;
+    return Material(
+      color: const Color(0xFF262629),
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CameraScreen(dica: d))),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            // 카메라 그림
+            AspectRatio(
+              aspectRatio: 1.45,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: d.body,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: Stack(children: [
+                  Center(
+                    child: Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: const Color(0xFF1C1C1E),
+                        border: Border.all(color: dark ? Colors.white24 : Colors.black26, width: 4),
+                      ),
+                      child: Center(child: Container(width: 16, height: 16, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF4A6A9A)))),
+                    ),
+                  ),
+                  Positioned(right: 10, top: 9, child: Container(width: 20, height: 9, decoration: BoxDecoration(color: dark ? Colors.white30 : Colors.white70, borderRadius: BorderRadius.circular(2)))),
+                  Positioned(left: 10, top: 9, child: Container(width: 8, height: 8, decoration: const BoxDecoration(shape: BoxShape.circle, color: kOrange))),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(d.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 2),
+            Text(d.year, style: const TextStyle(fontSize: 11.5, color: kOrange)),
+            const SizedBox(height: 6),
+            Expanded(child: Text(d.note, style: const TextStyle(fontSize: 12.5, color: Colors.white60, height: 1.35), overflow: TextOverflow.fade)),
+          ]),
+        ),
+      ),
+    );
   }
 }
 
