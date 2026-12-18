@@ -30,6 +30,9 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            // ML Kit(face mesh·mediapipe)가 R8 난독화와 충돌 → 줄이기 끔 (켜면 시작 시 죽거나 영상 분석이 NPE)
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }

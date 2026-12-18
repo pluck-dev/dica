@@ -81,36 +81,68 @@ void main() {
     File('test/shots/beauty.png').writeAsBytesSync(img.encodePng(img.copyResize(sheet, width: 1600)));
   });
 
-  test('초록 마녀: AI 마녀 얼굴을 메시로 입힘 — 포털 안만, 고정이면 얼굴 전체 (AI 모델 사진 2장)', () {
-    final tex = File('assets/fx/witch.webp').readAsBytesSync();
+  test('얼굴 필터: AI 캐릭터 얼굴 4종을 메시로 입힘 + 손 쓸기 중 모습 (AI 모델 사진 2장)', () {
     final lms = jsonDecode(File('test/witch_demo_landmarks.json').readAsStringSync()) as Map<String, dynamic>;
     final rows = <img.Image>[];
-    for (final (name, portal) in const [('demo1.png', Rect.fromLTRB(0.1, 0.3, 0.9, 0.5)), ('demo2.png', Rect.fromLTRB(0.1, 0.27, 0.9, 0.45))]) {
+    for (final name in const ['demo1.png', 'demo2.png']) {
       final src = img.decodePng(File('research/witch/$name').readAsBytesSync())!;
       final w = src.width.toDouble(), h = src.height.toDouble();
       final pts = [for (final p in lms[name] as List) Offset((p[0] as num) / w, (p[1] as num) / h)];
       final shape = FaceShape.fromMesh(pts);
-      final half = applyWitch(src.clone(), WitchJob([shape], portal, tex));
-      final full = applyWitch(src.clone(), WitchJob([shape], null, tex));
-      // 고정이면 뺨(메시 205번)이 초록, 포털 아래 턱(152번 위쪽)은 포털일 때 원래 피부
       Offset at(int i) => Offset(pts[i].dx * w, pts[i].dy * h);
-      final cheek = full.getPixel(at(205).dx.round(), at(205).dy.round());
-      expect(cheek.g, greaterThan(cheek.r));
-      final chin = at(152) + const Offset(0, -12);
-      final hc = half.getPixel(chin.dx.round(), chin.dy.round());
-      expect(hc.r, greaterThan(hc.g));
-      // 포털 테두리
-      final pr = Rect.fromLTRB(portal.left * w, portal.top * h, portal.right * w, portal.bottom * h);
-      img.drawRect(half, x1: pr.left.round(), y1: pr.top.round(), x2: pr.right.round(), y2: pr.bottom.round(), color: img.ColorRgb8(156, 255, 107), thickness: 4, radius: 18);
-      rows.add(img.copyResize(src, width: 400));
-      rows.add(img.copyResize(half, width: 400));
-      rows.add(img.copyResize(full, width: 400));
+      final outs = <img.Image>[];
+      for (final (k, _) in fxChars) {
+        final out = applyWitch(src.clone(), WitchJob([shape], k, File('assets/fx/$k.webp').readAsBytesSync()));
+        // 뺨(205)은 원본과 달라졌고, 얼굴 밖(왼쪽 위 모서리)은 그대로
+        final a = out.getPixel(at(205).dx.round(), at(205).dy.round()), b = src.getPixel(at(205).dx.round(), at(205).dy.round());
+        expect((a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs(), greaterThan(40), reason: '$name $k');
+        expect(out.getPixel(3, 3), src.getPixel(3, 3));
+        outs.add(out);
+      }
+      // 손 쓸기 중(오른쪽으로): 지나간 왼쪽은 마녀, 손 자리는 비우고, 오른쪽은 원본
+      final sweep = src.clone();
+      final ex = at(1).dx, gap = (at(454).dx - at(234).dx) * 0.2;
+      for (var y = 0; y < src.height; y++) {
+        for (var x = 0; x < (ex - gap).round(); x++) {
+          sweep.setPixel(x, y, outs[0].getPixel(x, y));
+        }
+      }
+      img.drawLine(sweep, x1: (ex - gap).round(), y1: at(10).dy.round(), x2: (ex - gap).round(), y2: at(152).dy.round(), color: img.ColorRgb8(184, 255, 138), thickness: 4);
+      rows.addAll([src, sweep, ...outs].map((e) => img.copyResize(e, width: 300)));
     }
     final rh = rows.first.height;
-    final sheet = img.Image(width: 1200, height: rh * 2);
+    final sheet = img.Image(width: 1800, height: rh * 2);
     for (var i = 0; i < rows.length; i++) {
-      img.compositeImage(sheet, rows[i], dstX: (i % 3) * 400, dstY: (i ~/ 3) * rh);
+      img.compositeImage(sheet, rows[i], dstX: (i % 6) * 300, dstY: (i ~/ 6) * rh);
     }
     File('test/shots/witch.png').writeAsBytesSync(img.encodePng(sheet));
+  });
+
+  test('손 쓸기 판정: 손이 얼굴을 덮는 순간 한 번, 방향은 손이 온 쪽', () {
+    List<Offset> ring(double cx, double cy, double r) => [for (var i = 0; i < 36; i++) Offset(cx + r * math.cos(i / 36 * 2 * math.pi), cy + r * 1.3 * math.sin(i / 36 * 2 * math.pi))];
+    final face = FaceShape(ring(0.5, 0.45, 0.15), const [], const [], const [], 0.4, 0.65, 0.5);
+    final sw = Swipe();
+    var t = DateTime(2026);
+    DateTime step() => t = t.add(const Duration(milliseconds: 100));
+    var fired = 0;
+    // 오른손이 왼쪽 밖에서 들어와 얼굴을 지나 오른쪽으로 나감
+    for (final x in [0.1, 0.25, 0.42, 0.5, 0.58, 0.75, 0.9]) {
+      if (sw.update([Offset(x, 0.45)], face, step())) {
+        fired++;
+        expect(sw.dir, 1);
+      }
+    }
+    expect(fired, 1);
+    expect(sw.covered, isFalse);
+    // 손을 얼굴 옆에 세우기만 하면(얼굴 안쪽 영역 밖) 안 바뀜
+    for (var i = 0; i < 5; i++) {
+      expect(sw.update(const [Offset(0.33, 0.45), Offset(0.67, 0.45)], face, step()), isFalse);
+    }
+    // 반대 방향으로 쓸기
+    var dir = 0;
+    for (final x in [0.9, 0.7, 0.55, 0.45, 0.3, 0.1]) {
+      if (sw.update([Offset(x, 0.45)], face, step())) dir = sw.dir;
+    }
+    expect(dir, -1);
   });
 }

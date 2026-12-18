@@ -35,20 +35,20 @@
 - iOS: ML Kit는 iOS 15.0+(pbxproj 올림), 그리고 아직 안 한 것 — Runner OTHER_LDFLAGS에 -ObjC, GoogleMVFaceDetectorResources.bundle을 Copy Bundle Resources에(d-date/google-mlkit-swiftpm 9.0.3). 안 하면 iOS에서 얼굴 찾기가 안 될 수 있음.
 - 함정: 파이썬 텍스트 모드로 읽고 '\n'→'\r\n' 바꿔 쓰면 \r\r\n이 된다(camera_screen.dart가 한 번 그렇게 됨). 바이너리로 읽고 쓸 것.
 
-# 얼굴 필터 모드: 손 포털 초록 마녀 (facefx.dart, witch_mesh.dart, Mode.face)
-## WHY: 그림(타원 눈·입) 방식은 사용자가 거절 → AI 마녀 얼굴 텍스처를 얼굴 메시에 입힘
-- 사용자 피드백(2026-12-19): 직접 그린 만화식 마녀는 안 됨, "AI로 만든 모델 이미지로" 바꿔 보여줘야 함.
-- 텍스처 = 로컬 ComfyUI(Z-Image로 정면 인물 → Qwen-Image-Edit로 초록 마녀 분장) → MediaPipe 랜드마크 → `research/witch/gen.py` 가 `assets/fx/witch.webp`(눈 안·입 안은 투명 구멍, 가장자리 페더)와 `lib/witch_mesh.dart`(468점 UV + canonical_face_model.obj 삼각형 898개) 생성. 손으로 고치지 말고 gen.py 다시 돌릴 것(venv: D:\dev\tools\cutout-venv, mediapipe tasks + face_landmarker.task).
-- 런타임: ML Kit face mesh(google_mlkit_face_mesh_detection, **Android만**) 468점 → 미리보기는 `drawVertices`+ImageShader, 사진은 isolate에서 삼각형 소프트웨어 래스터(`_paintMesh`, 피부 밝기 30% 반영). ML Kit 메시 번호 = MediaPipe 번호라는 가정 위에 서 있음 — 실기기에서 얼굴이 뒤틀리면 여기부터 의심.
-- iOS/메시 실패 시: 윤곽 기반 반투명 초록 톤으로 대체.
-## 흐름
-- 홈 3번째 탭 FACE → `CameraScreen(face: true)`: 전면 카메라, 보정 패널 열림, `_witch` 기본 on.
-- 프레임마다: 메시(마녀) + 포즈(손 포털) + (보정 켜졌을 때만) 윤곽 얼굴검출.
-- 포털 = 양손 손목·검지·새끼·엄지 점으로 만든 사각형(양손 다 보여야, 간격 ≥ 0.12w, 위로 손길이 0.55배 확장). 손가락 끝 정밀도 아님(포즈 모델 한계). hand_detection 패키지는 opencv_dart를 끌고 와서 버림.
-- Sweep: 포털 중심이 눈 위 → 턱 아래로 지나가면 `locked` 토글. `바로 변신` 칩으로도 토글.
-- 사진: `photoFaces(shapes: true)` → 파일로 메시 재검출 → `applyWitch`(워프 다음·미러 전). 잠금 아니면 포털 rect로 클립.
-- 테스트: test/beauty_test.dart 가 AI 모델 사진 2장(research/witch/demo*.png + test/witch_demo_landmarks.json)에 실제 사진 경로를 돌려 test/shots/witch.png 생성.
+# 얼굴 필터 모드: 손 쓸기 캐릭터 변신 (facefx.dart, witch_mesh.dart, Mode.face)
+## WHY: 사용자가 준 릴스 분석 결과 "포털"은 손 사이 잘라내기가 아니라 손 쓸기 컷 전환
+- 레퍼런스 릴스(research/portal_ref/, ux_han 2026-12-10): 얼굴 앞으로 손을 쓸 때마다 AI(Seedance)로 다시 그린 캐릭터 영상으로 하드컷, 손이 컷을 가림. 사용자는 이걸 **촬영 화면에서 바로** 보이길 원함.
+- 그래서: 손(포즈 모델 손목·검지·새끼·엄지 평균)이 얼굴 안쪽 영역(가로 양끝 12% 뺀 얼굴 박스)에 들어오는 순간 다음 캐릭터(원본→마녀→광대→해골→사이보그→원본). 덮는 동안은 손이 지나간 쪽만 새 얼굴, 손 폭(얼굴폭 20%)은 비워 손이 보이게, 1.2초 넘게 대고 있으면 전체 전환. `Swipe` 클래스, 테스트 있음.
+- 처음 만든 직접 그린 만화 마녀(타원 눈·입)는 사용자가 거절 → AI 캐릭터 얼굴 텍스처를 얼굴 메시에 입히는 방식.
+## 캐릭터 텍스처 파이프라인
+- 로컬 ComfyUI: Z-Image로 정면 인물(research/witch/base_src.png) → Qwen-Image-Edit로 분장(fx_<이름>.png) → `research/witch/gen.py`(venv D:\dev\tools\cutout-venv, mediapipe tasks + face_landmarker.task[gitignore, storage.googleapis.com에서 받음]) → `assets/fx/<이름>.webp`(눈 안·입 안 투명, 가장자리 페더) + `lib/witch_mesh.dart`(이름별 UV + 삼각형). 손으로 고치지 말 것. 분장이 진해 랜드마크를 못 찾으면(해골) base_src 점을 씀(같은 구도라서).
+- 캐릭터 추가 = fx_<이름>.png 만들고 gen.py의 NAMES와 facefx.dart `fxChars`에 추가.
+- 런타임: ML Kit face mesh 468점(**Android만**) → 미리보기 `drawVertices`+ImageShader, 사진은 isolate 삼각형 래스터(`_paintMesh`).
+- ML Kit 메시 번호 = MediaPipe 번호: 에뮬레이터 integration_test(integration_test/mesh_order_test.dart)로 확인, 평균 3.8/6.6px. 다시 돌릴 땐 pubspec assets에 `integration_test/assets/` 를 임시로 넣고 `flutter test integration_test/mesh_order_test.dart -d emulator-5554`(릴리스 APK가 깔려 있으면 먼저 uninstall).
+## 함정: R8(minify)을 켜면 앱이 켜지자마자 죽는다
+- face mesh(mediapipe)가 시작 시 WorkManager DB를 만드는데 R8이 Room 구현을 지워 `Failed to create an instance of androidx.work.impl.WorkDatabase`로 즉사(빌드 10·11 배포본). keep 규칙만 넣으면 시작은 되지만 InputImage 변환이 NPE로 계속 실패. → release에서 `isMinifyEnabled=false`(android/app/build.gradle.kts). 켜려면 에뮬레이터에서 시작+얼굴필터 화면 logcat 확인 필수.
+- 에뮬레이터: Medium_Phone_API_35, adb는 %LOCALAPPDATA%\Android\Sdk\platform-tools.
 ## 주의
-- 동영상에는 마녀·보정 효과 없음(녹화 시작 전 스트림 중지).
-- universal APK 191MB(pose+mesh 모델). ABI split 고려.
-- iOS: ML Kit 설정(-ObjC, 리소스 번들) 아직 안 함.
+- 동영상에는 캐릭터·보정 효과 없음(녹화 시작 전 스트림 중지).
+- universal APK 196MB. ABI split 고려.
+- iOS: 메시 없음(초록 톤 대체), ML Kit 설정(-ObjC, 리소스 번들)도 아직.

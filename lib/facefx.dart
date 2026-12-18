@@ -12,9 +12,13 @@ import 'package:image/image.dart' as img;
 
 import 'witch_mesh.dart';
 
-/// 얼굴 필터(초록 마녀): 두 손으로 만든 포털 안에서만 얼굴이 바뀌고,
-/// 포털을 얼굴 위에서 아래로 쓸어내리면 바뀐 채로 고정(다시 쓸어내리면 풀림).
+/// 얼굴 필터: 손으로 얼굴 앞을 휙 쓸면 AI로 만든 캐릭터 얼굴(마녀·광대·해골·사이보그)로 바뀐다.
+/// 릴스에서 영상 편집으로 하던 "손 지나갈 때 컷 전환"을 촬영 화면에서 바로 보여 준다:
+/// 손이 지나간 쪽부터 새 얼굴이 드러나고(손 자리는 비워 손이 보이게), 손이 빠지면 완전히 바뀐다.
 /// 좌표는 모두 정규화(가로·세로 0~1).
+
+/// (텍스처 이름, 보이는 이름). 텍스처는 assets/fx/<이름>.webp, 만드는 법은 research/witch/gen.py.
+const fxChars = [('witch', '초록 마녀'), ('clown', '광대'), ('skull', '해골'), ('cyborg', '사이보그')];
 
 class FaceShape {
   final List<Offset> face, leftEye, rightEye, lips;
@@ -69,138 +73,187 @@ FaceShape? shapeOfMesh(FaceMesh m, double w, double h) {
   return FaceShape.fromMesh(pts);
 }
 
-/// 두 손(손목·검지·새끼·엄지) 사이의 포털. 손이 둘 다 보여야 한다. w,h = 바로 세운 영상 크기.
-Rect? portalOf(Pose pose, double w, double h) {
-  List<PoseLandmark> hand(List<PoseLandmarkType> ts) => [for (final t in ts) ?pose.landmarks[t]].where((l) => l.likelihood > 0.45).toList();
-  final a = hand(const [PoseLandmarkType.leftWrist, PoseLandmarkType.leftIndex, PoseLandmarkType.leftPinky, PoseLandmarkType.leftThumb]);
-  final b = hand(const [PoseLandmarkType.rightWrist, PoseLandmarkType.rightIndex, PoseLandmarkType.rightPinky, PoseLandmarkType.rightThumb]);
-  if (a.length < 2 || b.length < 2) return null;
-  double ax = a.map((l) => l.x).reduce((p, q) => p + q) / a.length, bx = b.map((l) => l.x).reduce((p, q) => p + q) / b.length;
-  final ys = [...a, ...b].map((l) => l.y);
-  final top = ys.reduce(math.min), bottom = ys.reduce(math.max);
-  final handLen = math.max(bottom - top, (ax - bx).abs() * 0.35);
-  final left = math.min(ax, bx), right = math.max(ax, bx);
-  if (right - left < w * 0.12) return null; // 손이 너무 붙어 있으면 포털 아님
-  // 손가락 끝은 검지 관절보다 위에 있으니 위로 넓힌다.
-  return Rect.fromLTRB(left / w, (top - handLen * 0.55) / h, right / w, (bottom + handLen * 0.1) / h);
+/// 보이는 손마다 가운데(손목·검지·새끼·엄지 평균). w,h = 바로 세운 영상 크기.
+List<Offset> handsOf(Pose pose, double w, double h) {
+  final out = <Offset>[];
+  for (final ts in const [
+    [PoseLandmarkType.leftWrist, PoseLandmarkType.leftIndex, PoseLandmarkType.leftPinky, PoseLandmarkType.leftThumb],
+    [PoseLandmarkType.rightWrist, PoseLandmarkType.rightIndex, PoseLandmarkType.rightPinky, PoseLandmarkType.rightThumb],
+  ]) {
+    final pts = [for (final t in ts) ?pose.landmarks[t]].where((l) => l.likelihood > 0.45).toList();
+    if (pts.length < 2) continue;
+    // 손바닥 쪽(검지·새끼)에 더 무게
+    out.add(Offset(pts.map((l) => l.x).reduce((a, b) => a + b) / pts.length / w, pts.map((l) => l.y).reduce((a, b) => a + b) / pts.length / h));
+  }
+  return out;
 }
 
-/// 쓸어내리기 판정: 포털 가운데가 눈 위 → 턱 아래로 지나가면 한 번.
-class Sweep {
-  bool _armed = false;
-  bool locked = false;
+/// 손 쓸기 판정. 손이 얼굴 앞을 덮는 순간 한 번 전환(손이 얼굴을 가린 사이에 컷 — 릴스 편집 방식).
+/// 덮고 있는 동안 [edge](손 가로 위치)와 [dir](손이 움직이는 방향)으로 반쯤 바뀐 모습을 그린다.
+class Swipe {
+  Rect? face;
+  DateTime _faceAt = DateTime(0), _clearAt = DateTime(0), _coverAt = DateTime(0);
+  bool covered = false;
+  double? edge;
+  int dir = 1;
+  double? _lastX;
 
-  /// true면 이번에 바뀜.
-  bool update(Rect? portal, FaceShape? s) {
-    if (portal == null || s == null) return false;
-    final covers = portal.left < s.cx && portal.right > s.cx;
-    if (!covers) return false;
-    final cy = portal.center.dy;
-    if (cy < s.eyeY) _armed = true;
-    if (_armed && cy > s.chinY) {
-      _armed = false;
-      locked = !locked;
-      return true;
+  /// 손 폭 절반(정규화) — 이 폭만큼은 손이 보이게 비운다.
+  double get gap => (face?.width ?? 0.3) * 0.2;
+
+  /// true면 이번에 다음 캐릭터로.
+  bool update(List<Offset> hands, FaceShape? s, DateTime now) {
+    if (s != null) {
+      final xs = s.face.map((p) => p.dx), ys = s.face.map((p) => p.dy);
+      face = Rect.fromLTRB(xs.reduce(math.min), ys.reduce(math.min), xs.reduce(math.max), ys.reduce(math.max));
+      _faceAt = now;
     }
-    return false;
+    final f = face;
+    if (f == null || now.difference(_faceAt).inMilliseconds > 1500) {
+      covered = false;
+      edge = null;
+      _lastX = null;
+      return false;
+    }
+    final zone = Rect.fromLTRB(f.left + f.width * 0.12, f.top, f.right - f.width * 0.12, f.bottom);
+    Offset? h;
+    for (final c in hands) {
+      if (zone.contains(c) && (h == null || (c - f.center).distance < (h - f.center).distance)) h = c;
+    }
+    if (h == null) {
+      if (covered) {
+        covered = false;
+        edge = null;
+        _clearAt = now;
+      }
+      double? near;
+      for (final c in hands) {
+        if (near == null || (c.dx - f.center.dx).abs() < (near - f.center.dx).abs()) near = c.dx;
+      }
+      _lastX = near;
+      return false;
+    }
+    final fire = !covered && now.difference(_clearAt).inMilliseconds > 350;
+    if (fire) {
+      final from = _lastX;
+      dir = from == null || (h.dx - from).abs() < 0.01 ? (h.dx < f.center.dx ? 1 : -1) : (h.dx > from ? 1 : -1);
+      covered = true;
+      _coverAt = now;
+    }
+    // 손을 얼굴에 오래 대고 있으면 반쪽 모습은 끝내고 새 얼굴로
+    edge = now.difference(_coverAt).inMilliseconds > 1200 ? null : h.dx;
+    _lastX = h.dx;
+    return fire;
   }
 }
 
 const witchSkin = Color(0xFF3FAE5A);
 
-// ---------------- 마녀 텍스처 (AI로 만든 초록 마녀 얼굴, assets/fx/witch.webp) ----------------
+// ---------------- 캐릭터 텍스처 (AI로 만든 얼굴, assets/fx/<이름>.webp) ----------------
 
-ui.Image? witchTex;
-Uint8List? witchBytes;
+final fxTex = <String, ui.Image>{};
+final fxBytes = <String, Uint8List>{};
 
-Future<void> loadWitch() async {
-  if (witchTex != null) return;
-  final data = await rootBundle.load('assets/fx/witch.webp');
-  witchBytes = data.buffer.asUint8List();
-  final codec = await ui.instantiateImageCodec(witchBytes!);
-  witchTex = (await codec.getNextFrame()).image;
+Future<void> loadFx() async {
+  for (final (k, _) in fxChars) {
+    if (fxTex.containsKey(k)) continue;
+    final data = await rootBundle.load('assets/fx/$k.webp');
+    fxBytes[k] = data.buffer.asUint8List();
+    final codec = await ui.instantiateImageCodec(fxBytes[k]!);
+    fxTex[k] = (await codec.getNextFrame()).image;
+  }
 }
 
 Uint16List? _tris;
 Uint16List get _meshTris => _tris ??= Uint16List.fromList(meshTris);
 
-/// 미리보기 위에 그리는 초록 마녀 + 포털 테두리. 좌표는 상자 픽셀.
-class WitchPainter extends CustomPainter {
+/// 미리보기 위 캐릭터 얼굴. 좌표는 상자 픽셀.
+/// [edge]가 있으면 손 쓸기 중: 손이 지나간 쪽([dir] 반대편)은 [now], 아직 안 지나간 쪽은 [before], 손 자리([gap])는 비운다.
+class FxPainter extends CustomPainter {
   final FaceShape? shape; // 상자 정규화
-  final Rect? portal; // 상자 정규화
-  final bool locked;
-  final ui.Image? tex;
-  WitchPainter(this.shape, this.portal, this.locked, this.tex);
+  final String? now, before; // 캐릭터 이름(null = 원본)
+  final double? edge; // 상자 정규화 x
+  final int dir; // 상자 기준 +1 = 오른쪽으로
+  final double gap;
+  FxPainter(this.shape, this.now, this.before, this.edge, this.dir, this.gap);
 
-  @override
-  void paint(Canvas c, Size s) {
-    Offset px(Offset p) => Offset(p.dx * s.width, p.dy * s.height);
-    final pr = portal == null ? null : Rect.fromLTRB(portal!.left * s.width, portal!.top * s.height, portal!.right * s.width, portal!.bottom * s.height);
-    final sh = shape;
-    if (sh != null && (locked || pr != null)) {
-      c.save();
-      if (!locked && pr != null) c.clipRRect(RRect.fromRectAndRadius(pr, const Radius.circular(18)));
-      final t = tex;
-      if (sh.mesh != null && t != null) {
-        final tw = t.width.toDouble(), th = t.height.toDouble();
-        final v = ui.Vertices.raw(
-          VertexMode.triangles,
-          Float32List.fromList([
-            for (final p in sh.mesh!) ...[p.dx * s.width, p.dy * s.height],
-          ]),
-          textureCoordinates: Float32List.fromList([
-            for (var i = 0; i < witchUV.length; i += 2) ...[witchUV[i] * tw, witchUV[i + 1] * th],
-          ]),
-          indices: _meshTris,
-        );
-        c.drawVertices(
-          v,
-          BlendMode.srcOver,
-          Paint()
-            ..shader = ImageShader(t, TileMode.clamp, TileMode.clamp, Matrix4.identity().storage, filterQuality: FilterQuality.medium)
-            ..filterQuality = FilterQuality.medium,
-        );
-      } else {
-        // 메시가 없으면(iOS 등) 피부색만 초록으로
-        c.drawPath(
-          Path()..addPolygon([for (final p in sh.face) px(p)], true),
-          Paint()
-            ..color = witchSkin.withValues(alpha: 0.55)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
-        );
-      }
-      c.restore();
-    }
-    if (pr != null) {
-      final glow = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 6
-        ..color = const Color(0xFF9CFF6B).withValues(alpha: 0.55)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
-      final rr = RRect.fromRectAndRadius(pr, const Radius.circular(18));
-      c.drawRRect(rr, glow);
-      c.drawRRect(
-        rr,
+  void _face(Canvas c, Size s, FaceShape sh, String key) {
+    final t = fxTex[key], uv = fxUV[key];
+    if (sh.mesh == null || t == null || uv == null) {
+      c.drawPath(
+        Path()..addPolygon([for (final p in sh.face) Offset(p.dx * s.width, p.dy * s.height)], true),
         Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..color = Colors.white70,
+          ..color = witchSkin.withValues(alpha: 0.55)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
       );
+      return;
     }
+    final tw = t.width.toDouble(), th = t.height.toDouble();
+    final v = ui.Vertices.raw(
+      VertexMode.triangles,
+      Float32List.fromList([
+        for (final p in sh.mesh!) ...[p.dx * s.width, p.dy * s.height],
+      ]),
+      textureCoordinates: Float32List.fromList([
+        for (var i = 0; i < uv.length; i += 2) ...[uv[i] * tw, uv[i + 1] * th],
+      ]),
+      indices: _meshTris,
+    );
+    c.drawVertices(
+      v,
+      BlendMode.srcOver,
+      Paint()
+        ..shader = ImageShader(t, TileMode.clamp, TileMode.clamp, Matrix4.identity().storage, filterQuality: FilterQuality.medium)
+        ..filterQuality = FilterQuality.medium,
+    );
   }
 
   @override
-  bool shouldRepaint(WitchPainter o) => true;
+  void paint(Canvas c, Size s) {
+    final sh = shape;
+    if (sh == null) return;
+    final e = edge;
+    if (e == null) {
+      if (now != null) _face(c, s, sh, now!);
+      return;
+    }
+    final x = e * s.width, g = gap * s.width;
+    // 손이 지나간 쪽 = 새 얼굴
+    final passed = dir > 0 ? Rect.fromLTRB(0, 0, x - g, s.height) : Rect.fromLTRB(x + g, 0, s.width, s.height);
+    final ahead = dir > 0 ? Rect.fromLTRB(x + g, 0, s.width, s.height) : Rect.fromLTRB(0, 0, x - g, s.height);
+    for (final (r, k) in [(passed, now), (ahead, before)]) {
+      if (k == null || r.width <= 0) continue;
+      c.save();
+      c.clipRect(r);
+      _face(c, s, sh, k);
+      c.restore();
+    }
+    // 바뀌는 경계에 은은한 빛
+    final bx = dir > 0 ? x - g : x + g;
+    final fy = sh.face.map((p) => p.dy * s.height);
+    final top = fy.reduce(math.min), bottom = fy.reduce(math.max);
+    c.drawLine(
+      Offset(bx, top),
+      Offset(bx, bottom),
+      Paint()
+        ..color = const Color(0xCCB8FF8A)
+        ..strokeWidth = 5
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+    );
+  }
+
+  @override
+  bool shouldRepaint(FxPainter o) => true;
 }
 
 // ---------------- 사진에 입히기 (현상 isolate) ----------------
 
-/// 사진 위 초록 마녀. 좌표는 바로 세운 사진 정규화. clip이 있으면 그 안만. tex = witch.webp 바이트.
+/// 사진 위 캐릭터 얼굴. 좌표는 바로 세운 사진 정규화. [key] = 캐릭터 이름, [tex] = 그 webp 바이트.
 class WitchJob {
   final List<FaceShape> faces;
-  final Rect? clip;
+  final String key;
   final Uint8List? tex;
-  const WitchJob(this.faces, this.clip, this.tex);
+  const WitchJob(this.faces, this.key, this.tex);
 }
 
 bool _inPoly(double x, double y, List<Offset> p) {
@@ -224,11 +277,11 @@ bool _inPoly(double x, double y, List<Offset> p) {
 
 img.Image applyWitch(img.Image im, WitchJob j) {
   final w = im.width, h = im.height;
-  final clip = j.clip == null ? null : Rect.fromLTRB(j.clip!.left * w, j.clip!.top * h, j.clip!.right * w, j.clip!.bottom * h);
   final tex = j.tex == null ? null : img.decodeImage(j.tex!);
   for (final s in j.faces) {
-    if (s.mesh != null && tex != null) {
-      _paintMesh(im, s.mesh!, tex, clip);
+    final uv = fxUV[j.key];
+    if (s.mesh != null && tex != null && uv != null) {
+      _paintMesh(im, s.mesh!, tex, uv);
       continue;
     }
     // 메시 없음: 피부만 초록 톤
@@ -238,7 +291,6 @@ img.Image applyWitch(img.Image im, WitchJob j) {
     final y0 = ys.reduce(math.min).floor().clamp(0, h - 1), y1 = ys.reduce(math.max).ceil().clamp(0, h - 1);
     for (var y = y0; y <= y1; y++) {
       for (var x = x0; x <= x1; x++) {
-        if (clip != null && !clip.contains(Offset(x.toDouble(), y.toDouble()))) continue;
         if (!_inPoly(x + 0.5, y + 0.5, face)) continue;
         final p = im.getPixel(x, y);
         final l = (0.3 * p.r + 0.59 * p.g + 0.11 * p.b) / 255;
@@ -253,7 +305,7 @@ img.Image applyWitch(img.Image im, WitchJob j) {
 }
 
 /// 삼각형마다 텍스처를 얼굴 메시에 맞춰 붙인다(원래 피부의 밝기 변화는 살짝 남김).
-void _paintMesh(img.Image im, List<Offset> mesh, img.Image tex, Rect? clip) {
+void _paintMesh(img.Image im, List<Offset> mesh, img.Image tex, List<double> witchUV) {
   final w = im.width, h = im.height;
   final tw = tex.width.toDouble(), th = tex.height.toDouble();
   final px = [for (final p in mesh) Offset(p.dx * w, p.dy * h)];
@@ -282,7 +334,6 @@ void _paintMesh(img.Image im, List<Offset> mesh, img.Image tex, Rect? clip) {
         final l2 = ((c.dy - a.dy) * (fx - c.dx) + (a.dx - c.dx) * (fy - c.dy)) / den;
         final l3 = 1 - l1 - l2;
         if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
-        if (clip != null && !clip.contains(Offset(fx, fy))) continue;
         final (r, g, bb, al) = _sample(tex, l1 * ua + l2 * ub + l3 * uc, l1 * va + l2 * vb + l3 * vc);
         if (al <= 0.003) continue;
         final p = im.getPixel(x, y);
@@ -329,17 +380,14 @@ Future<List<FaceShape>> meshesForFile(String path, double w, double h) async {
   }
 }
 
-Future<Rect?> portalForInput(InputImage input, double w, double h) async {
+Future<List<Offset>> handsForInput(InputImage input, double w, double h) async {
   try {
     final poses = await _pose.processImage(input);
-    for (final p in poses) {
-      final r = portalOf(p, w, h);
-      if (r != null) return r;
-    }
+    return [for (final p in poses) ...handsOf(p, w, h)];
   } catch (e) {
     debugPrint('포즈 찾기 실패: $e');
   }
-  return null;
+  return const [];
 }
 
 /// 정규화 Rect를 다른 좌표로.

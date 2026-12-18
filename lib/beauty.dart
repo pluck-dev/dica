@@ -194,8 +194,8 @@ Future<(List<Warp>, List<FaceShape>)> photoFaces(Uint8List jpeg, BeautyLevel lv,
 class FrameResult {
   final Warp? warp;
   final FaceShape? shape;
-  final Rect? portal;
-  const FrameResult(this.warp, this.shape, this.portal);
+  final List<Offset> hands;
+  const FrameResult(this.warp, this.shape, this.hands);
 }
 
 /// 카메라 영상 → InputImage + 바로 세운 크기.
@@ -215,20 +215,20 @@ class FrameResult {
   return (input, (turned ? im.height : im.width).toDouble(), (turned ? im.width : im.height).toDouble());
 }
 
-/// 얼굴(보정·모양)과, 원하면 두 손 포털까지.
-Future<FrameResult?> analyzeFrame(CameraImage im, CameraDescription cam, BeautyLevel lv, {bool portal = false}) async {
+/// 얼굴(보정·모양)과, 얼굴 필터면 메시·손 위치까지.
+Future<FrameResult?> analyzeFrame(CameraImage im, CameraDescription cam, BeautyLevel lv, {bool fx = false}) async {
   try {
     final fi = frameInput(im, cam);
     if (fi == null) return null;
     final (input, w, h) = fi;
-    // 얼굴 필터면 메시(마녀 텍스처용)와 손 포털, 보정이 켜져 있으면 윤곽(보정용)
-    final mesh = portal ? await meshForInput(input, w, h) : null;
-    final faces = lv.on || (portal && mesh == null) ? await _live.processImage(input) : const <Face>[];
-    final Rect? pr = portal ? await portalForInput(input, w, h) : null;
+    // 얼굴 필터면 메시(캐릭터 텍스처용)와 손 위치, 보정이 켜져 있으면 윤곽(보정용)
+    final mesh = fx ? await meshForInput(input, w, h) : null;
+    final faces = lv.on || (fx && mesh == null) ? await _live.processImage(input) : const <Face>[];
+    final hands = fx ? await handsForInput(input, w, h) : const <Offset>[];
     final f = faces.isEmpty ? null : faces.reduce((a, b) => a.boundingBox.width > b.boundingBox.width ? a : b);
     final shape = mesh ?? (f == null ? null : shapeOf(f, w, h));
-    if (shape == null && pr == null) return null;
-    return FrameResult(lv.on && f != null ? warpForFace(f, w, h, lv) : null, shape, pr);
+    if (shape == null && hands.isEmpty) return null;
+    return FrameResult(lv.on && f != null ? warpForFace(f, w, h, lv) : null, shape, hands);
   } catch (e) {
     debugPrint('영상 분석 실패: $e');
     return null;

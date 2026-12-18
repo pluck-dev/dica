@@ -64,11 +64,12 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   int _miss = 0;
   DateTime _lastDetect = DateTime(2000);
   // 얼굴 필터
-  late bool _witch = widget.face;
+  late final bool _fx = widget.face; // 얼굴 필터 모드: 메시·손 추적
+  int _char = 0, _before = 0; // 0 = 원본, 1.. = fxChars
   FaceShape? _shape; // 바로 세운 영상 기준
-  Rect? _portal;
-  int _portalMiss = 0;
-  final _sweep = Sweep();
+  List<Offset> _hands = const [];
+  final _swipe = Swipe();
+  String? _charKey(int i) => i == 0 ? null : fxChars[i - 1].$1;
   double get _aspect => _ratio == 0 ? _fullAspect : (_ratio == 1 ? 3 / 4 : 1.0);
 
   @override
@@ -79,7 +80,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     _rig.start(preferFront: widget.face);
     loadBeautyShader();
     if (widget.face) {
-      loadWitch().then((_) {
+      loadFx().then((_) {
         if (mounted) setState(() {});
       });
     }
@@ -290,7 +291,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   Future<void> _syncStream() async {
     final c = _rig.ctl;
     if (c == null || !c.value.isInitialized) return;
-    final want = (_beauty.on || _witch) && !_recording;
+    final want = (_beauty.on || _fx) && !_recording;
     if (want && !_streaming) {
       _streaming = true;
       try {
@@ -308,7 +309,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         setState(() {
           _liveWarp = null;
           _shape = null;
-          _portal = null;
+          _hands = const [];
         });
       }
     }
@@ -319,7 +320,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     if (_detecting || desc == null || DateTime.now().difference(_lastDetect).inMilliseconds < 80) return;
     _detecting = true;
     _lastDetect = DateTime.now();
-    analyzeFrame(im, desc, _beauty, portal: _witch).then((r) {
+    analyzeFrame(im, desc, _beauty, fx: _fx).then((r) {
       _detecting = false;
       if (!mounted || !_streaming) return;
       setState(() {
@@ -334,15 +335,14 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
           _liveWarp = w == null ? null : (_liveWarp == null ? w : _liveWarp!.lerpTo(w, 0.6));
           _shape = s == null ? null : (_shape == null ? s : _shape!.lerpTo(s, 0.7));
         }
-        final p = r?.portal;
-        if (p == null) {
-          if (++_portalMiss >= 2) _portal = null;
-        } else {
-          _portalMiss = 0;
-          _portal = _portal == null ? p : Rect.lerp(_portal, p, 0.6);
+        _hands = r?.hands ?? const [];
+        if (_fx && _swipe.update(_hands, r?.shape, DateTime.now())) {
+          // 손이 얼굴을 덮은 순간 다음 캐릭터로 (원본 → 마녀 → 광대 → 해골 → 사이보그 → 원본)
+          _before = _char;
+          _char = (_char + 1) % (fxChars.length + 1);
+          HapticFeedback.heavyImpact();
         }
       });
-      if (_witch && _sweep.update(_portal, _shape)) HapticFeedback.heavyImpact();
     });
   }
 
@@ -375,9 +375,20 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
 
   Widget _witchLayer(Size box) {
     final m = _mapper(box);
-    if (!_witch || m == null) return const SizedBox.shrink();
+    if (!_fx || m == null) return const SizedBox.shrink();
+    final e = _swipe.edge;
+    final y = _swipe.face?.center.dy ?? 0.5;
+    double? edge;
+    var dir = 1;
+    var gap = 0.0;
+    if (e != null) {
+      final a = m.$1(e, y).dx, b = m.$1(e + _swipe.dir * 0.01, y).dx;
+      edge = a;
+      dir = b >= a ? 1 : -1;
+      gap = (m.$1(e + _swipe.gap, y).dx - a).abs();
+    }
     return IgnorePointer(
-      child: CustomPaint(size: box, painter: WitchPainter(_shape?.map(m.$1), _portal == null ? null : mapRect(_portal!, m.$1), _sweep.locked, witchTex)),
+      child: CustomPaint(size: box, painter: FxPainter(_shape?.map(m.$1), _charKey(_char), _charKey(_before), edge, dir, gap)),
     );
   }
 
@@ -436,13 +447,14 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
       });
       // 현상은 뒤에서: 그사이 다음 장을 찍을 수 있다.
       final film = _film, stamp = _stamp, flash = _flash == Flash.on, mirror = _rig.front, aspect = _aspect, beauty = _beauty, time = DateTime.now();
-      final witchOn = _witch && (_sweep.locked || _portal != null), clip = _sweep.locked ? null : _portal;
+      final fxKey = _fx ? _charKey(_char) : null;
+      final witchOn = fxKey != null;
       unawaited(() async {
         try {
           final (warps, shapes) = await photoFaces(raw, beauty, shapes: witchOn);
           final out = await compute(
             develop,
-            DevelopJob(raw, film.id, stamp, flash, time, mirror: mirror, aspect: aspect, warps: warps, witch: witchOn && shapes.isNotEmpty ? WitchJob(shapes, clip, witchBytes) : null),
+            DevelopJob(raw, film.id, stamp, flash, time, mirror: mirror, aspect: aspect, warps: warps, witch: witchOn && shapes.isNotEmpty ? WitchJob(shapes, fxKey, fxBytes[fxKey]) : null),
           );
           final (file, ok) = await savePhoto(out);
           if (!mounted) return;
@@ -559,14 +571,14 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                   ),
                 ),
               ),
-              if (_witch && !_sweep.locked && !_recording)
+              if (_fx && !_recording)
                 Positioned(
                   top: MediaQuery.of(context).padding.top + 70,
                   left: 24,
                   right: 24,
                   child: IgnorePointer(
                     child: Text(
-                      _portal == null ? '두 손을 얼굴 양옆에 세워 포털을 만들어 보세요' : '포털을 위에서 아래로 쓸어내리면 변신!',
+                      _char == 0 ? '손으로 얼굴 앞을 휙 쓸어 보세요 — 다른 얼굴로 변신!' : '${fxChars[_char - 1].$2} · 한 번 더 쓸면 다음 얼굴',
                       textAlign: TextAlign.center,
                       style: mono(13, bold: true, color: Colors.white).copyWith(shadows: const [Shadow(color: Colors.black87, blurRadius: 8)]),
                     ),
@@ -603,29 +615,27 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                         if (widget.face)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                            child: Row(
-                              children: [
-                                Pick(
-                                  '초록 마녀',
-                                  icon: Icons.auto_awesome,
-                                  on: _witch,
-                                  onTap: () {
-                                    tick();
-                                    setState(() => _witch = !_witch);
-                                    _syncStream();
-                                  },
-                                ),
-                                const SizedBox(width: 6),
-                                if (_witch)
-                                  Pick(
-                                    _sweep.locked ? '변신 풀기' : '바로 변신',
-                                    on: _sweep.locked,
-                                    onTap: () {
-                                      tick();
-                                      setState(() => _sweep.locked = !_sweep.locked);
-                                    },
-                                  ),
-                              ],
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  for (var i = 0; i <= fxChars.length; i++) ...[
+                                    Pick(
+                                      i == 0 ? '원본' : fxChars[i - 1].$2,
+                                      icon: i == 0 ? null : Icons.auto_awesome,
+                                      on: _char == i,
+                                      onTap: () {
+                                        tick();
+                                        setState(() {
+                                          _before = _char;
+                                          _char = i;
+                                        });
+                                      },
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                ],
+                              ),
                             ),
                           ),
                         if (_beautyPanel)
