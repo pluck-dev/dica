@@ -18,6 +18,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   Mode _mode = Mode.dica;
+  int _kind = 0; // 0 전체, 1 디카, 2 DSLR·미러리스
 
   Future<void> _open(Camera cam) async {
     final film = await showModalBottomSheet<Film>(
@@ -63,7 +64,14 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
               children: [
                 Section(_mode == Mode.dica ? 'CAMERA · 찍을 디카를 골라 주세요' : 'CAMERA · 네컷에 쓸 디카를 골라 주세요'),
-                for (final c in cameras) Padding(padding: const EdgeInsets.only(bottom: 12), child: _CameraCard(cam: c, onTap: () => _open(c))),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Wrap(spacing: 6, runSpacing: 6, children: [
+                    for (final (i, t) in const [(0, '전체'), (1, '디카'), (2, 'DSLR · 미러리스')])
+                      Padding(padding: EdgeInsets.zero, child: Pick('$t ${cameras.where((c) => i == 0 || (i == 2) == c.big).length}', on: _kind == i, onTap: () => setState(() => _kind = i))),
+                  ]),
+                ),
+                for (final c in cameras.where((c) => _kind == 0 || (_kind == 2) == c.big)) Padding(padding: const EdgeInsets.only(bottom: 12), child: _CameraCard(cam: c, onTap: () => _open(c))),
                 const SizedBox(height: 4),
                 Text('* 기종 색감은 리뷰·기사에 나온 경향을 과장해서 옮긴 거예요. 실제 카메라와 똑같지는 않아요.', style: mono(10.5, color: kMute, height: 1.5)),
               ],
@@ -176,9 +184,10 @@ class _CameraSheetState extends State<CameraSheet> {
               Expanded(child: Text('>  ${cam.code}  <', style: mono(20, bold: true, spacing: 1.2))),
               IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded, color: kInk)),
             ]),
-            Text('REF · ${cam.model}', style: mono(11, color: kMute)),
+            Text('REF · ${cam.model}${cam.spec.isEmpty ? '' : '  ·  ${cam.spec}'}', style: mono(11, color: kMute)),
             const SizedBox(height: 14),
-            Center(child: CameraArt(cam: cam, width: 190)),
+            Center(child: CameraArt(cam: cam, width: 220)),
+            if (cam.credit.isNotEmpty) Center(child: Text('사진 · ${cam.credit}', style: mono(9.5, color: kMute), textAlign: TextAlign.center)),
             const SizedBox(height: 6),
             Center(child: Text(cam.tagEn.replaceAll('\n', '  ·  '), style: mono(12, color: kTeal, spacing: 1.5))),
             const Section('ABOUT'),

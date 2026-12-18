@@ -84,7 +84,7 @@ class Film {
 
 final _matrixCache = <String, List<double>>{};
 
-enum Body { compact, slim, bridge }
+enum Body { compact, slim, bridge, dslr, rangefinder }
 
 class Camera {
   final String id;
@@ -98,6 +98,12 @@ class Camera {
   final Color color;
   final Body body;
   final List<Film> films;
+  /// 실제 제품 사진(배경 지운 PNG, assets/cams/{id}.webp)과 출처(저작자·라이선스).
+  final bool photo;
+  final String credit;
+  /// 나온 해·센서(예: 2009 · 21MP 풀프레임 CMOS).
+  final String spec;
+  bool get big => body == Body.dslr || body == Body.rangefinder;
   const Camera({
     required this.id,
     required this.code,
@@ -110,6 +116,9 @@ class Camera {
     required this.color,
     required this.body,
     required this.films,
+    this.photo = false,
+    this.credit = '',
+    this.spec = '',
   });
 }
 
@@ -126,6 +135,9 @@ const cameras = <Camera>[
     tip: '플래시를 켜고 가까이서 찍으면 제일 그 시절 같아요.',
     color: Color(0xFFCDD0D5),
     body: Body.slim,
+    photo: true,
+    credit: 'Pierre Bauduin · CC BY-SA 3.0 · Wikimedia Commons',
+    spec: '사진 Sony Cyber-shot DSC-W170 · 2008 · CCD 1/2.3", 10.1MP',
     films: [
       Film(
           id: 'sony_w', code: 'A', name: 'CCD 오리지널', mood: '주황빛 피부 · 초록 그림자 · 밝은 곳 날림',
@@ -152,6 +164,9 @@ const cameras = <Camera>[
     tip: '역광이나 창가에서 찍으면 뽀얀 번짐이 잘 살아요.',
     color: Color(0xFFE6E2DA),
     body: Body.compact,
+    photo: true,
+    credit: 'Raimond Spekking · CC BY-SA 4.0 · Wikimedia Commons',
+    spec: '사진 Canon Digital IXUS 70 · 2007 · CCD 1/2.5", 7.1MP',
     films: [
       Film(
           id: 'canon_ixus', code: 'A', name: '맑은 피부', mood: '하얗고 맑은 피부 · 뽀얀 번짐',
@@ -178,6 +193,9 @@ const cameras = <Camera>[
     tip: '해가 있는 낮이나 노을 때 찍으면 금빛이 확 살아요.',
     color: Color(0xFF38383B),
     body: Body.compact,
+    photo: true,
+    credit: 'Giligone · CC BY-SA 3.0 · Wikimedia Commons',
+    spec: '사진 Kodak EasyShare C360 · 2005 · CCD 1/2.5", 5MP',
     films: [
       Film(
           id: 'kodak_c', code: 'A', name: '골드', mood: '노을빛 금색 · 거친 입자',
@@ -204,6 +222,9 @@ const cameras = <Camera>[
     tip: '빛이 강한 낮에 그림자까지 넣어서 찍으면 멋있어요.',
     color: Color(0xFFB9BDC3),
     body: Body.slim,
+    photo: true,
+    credit: 'Anssi Koskinen from Turku, Finland · CC BY 2.0 · Wikimedia Commons',
+    spec: '사진 Panasonic Lumix DMC-FX33 · 2007 · CCD 1/2.5", 8.1MP',
     films: [
       Film(
           id: 'lumix_fx', code: 'A', name: '쨍한 선명', mood: '진한 색 · 깊은 검정 · 또렷함',
@@ -230,6 +251,9 @@ const cameras = <Camera>[
     tip: '나무나 하늘이 같이 나오게 찍으면 색이 제일 예뻐요.',
     color: Color(0xFF2C2C2F),
     body: Body.bridge,
+    photo: true,
+    credit: 'Kirk · CC BY-SA 3.0 · Wikimedia Commons',
+    spec: '사진 Fujifilm FinePix S6500fd · 2006 · SuperCCD HR 1/1.7", 6.3MP',
     films: [
       Film(
           id: 'fuji_finepix', code: 'A', name: '내추럴 그린', mood: '청록 그림자 · 맑은 하늘 · 진한 초록',
@@ -238,7 +262,7 @@ const cameras = <Camera>[
           shadow: [-0.03, 0.04, 0.05], highlight: [0.03, 0.0, 0.03],
           res: 1200, sharpen: 0.3, bloom: 0.1, chroma: 0.8, grain: 0.04, vignette: 0.22, jpeg: 72),
       Film(
-          id: 'fuji_chrome', code: 'B', name: '클래식 크롬', mood: '채도는 낮게, 그림자는 단단하게',
+          id: 'fuji_chrome', code: 'B', name: 'F-크롬', mood: '채도는 낮게, 그림자는 단단하게',
           gain: [1.0, 1.0, 0.98], exposure: 1.0, contrast: 1.28, saturation: 0.62,
           shadow: [-0.02, 0.02, 0.04], highlight: [0.04, 0.03, 0.0], roll: 0.3,
           res: 1200, sharpen: 0.4, grain: 0.05, grainSize: 1.3, vignette: 0.28, jpeg: 72),
@@ -255,7 +279,10 @@ const cameras = <Camera>[
     best: '분위기 있는 실내, 흐린 날, 밤 조명',
     tip: '조명이 어두운 곳에서 찍으면 번짐과 입자가 멋스러워요.',
     color: Color(0xFF8E8A84),
-    body: Body.bridge,
+    body: Body.compact,
+    photo: true,
+    credit: 'AlepouTheFox · CC BY-SA 3.0 · Wikimedia Commons',
+    spec: '사진 Olympus Camedia C-350 Zoom · 2004 · CCD 1/2.5", 3.2MP',
     films: [
       Film(
           id: 'olympus', code: 'A', name: '앰비언트', mood: '눌린 색 · 붉은 번짐 · 굵은 입자',
@@ -266,6 +293,282 @@ const cameras = <Camera>[
           id: 'olympus_mono', code: 'B', name: '모노', mood: '깊은 흑백 · 굵은 입자',
           exposure: 1.04, contrast: 1.45, mono: true, fade: 0.05,
           res: 860, bloom: 0.15, grain: 0.12, grainSize: 2.2, vignette: 0.45, jpeg: 62, soft: 0.8),
+    ],
+  ),
+  Camera(
+    id: 'coolpix',
+    code: 'S3000',
+    model: 'NIKON COOLPIX S3000',
+    spec: '2010 · CCD 1/2.3", 12MP',
+    tagEn: 'SOFT WARM\nNIKON COMPACT',
+    desc: '얇고 가벼운 니콘 똑딱이예요',
+    story: '얇고 가벼운 니콘 똑딱이예요. 피부가 따뜻하지만 과하지 않게 나오고, 색은 수수하고 무난한 편이에요. 풍경은 살짝 어둡게 찍히는 버릇이 있어요.',
+    best: '일상 기록, 친구 사진, 여행 스냅',
+    tip: '풍경을 찍을 땐 노출을 조금 올리면 그 시절 니콘 색이 살아요.',
+    color: Color(0xFF2B2B2E),
+    body: Body.slim,
+    photo: true,
+    credit: 'Io. · Public domain · Wikimedia Commons',
+    films: [
+      Film(
+          id: 'coolpix_a', code: 'A', name: '스탠다드 컬러', mood: '따뜻한 피부 · 수수한 색 · 살짝 어두운 노출',
+          gain: [1.06, 1.0, 0.92], exposure: 0.98, contrast: 1.12, saturation: 1.06, mix: [1.04, -0.02, -0.02, -0.02, 1.03, -0.01, -0.01, 0.0, 1.0], shadow: [0.0, 0.01, 0.02], highlight: [0.03, 0.01, -0.02], clip: 0.12, res: 1280, sharpen: 0.6, bloom: 0.12, chroma: 1.0, grain: 0.045, vignette: 0.22, jpeg: 76),
+      Film(
+          id: 'coolpix_b', code: 'B', name: '시아노타입', mood: '청사진처럼 푸른 단색 (카메라 Color options의 Cyanotype)',
+          exposure: 1.02, contrast: 1.2, saturation: 0.0, shadow: [-0.08, 0.02, 0.1], highlight: [-0.04, 0.02, 0.06], fade: 0.04, res: 1280, sharpen: 0.5, chroma: 0.8, grain: 0.05, vignette: 0.28, jpeg: 76),
+    ],
+  ),
+  Camera(
+    id: 'exilim',
+    code: 'EX-Z750',
+    model: 'CASIO EXILIM ZOOM EX-Z750 (사진은 같은 계열 EX-Z75)',
+    spec: '2005 · CCD 1/1.8", 7.2MP',
+    tagEn: 'LOUD COLOR\nCASIO CCD',
+    desc: '색이 아주 쨍하고 진하게 나오는 카시오 디카예요',
+    story: '색이 아주 쨍하고 진하게 나오는 카시오 디카예요. 리뷰에서도 "요란할 만큼 밝은 색"이라고 할 정도로 채도와 대비가 세고, 피부는 살짝 따뜻하게 나와요.',
+    best: '꽃, 간판, 놀이공원, 원색 옷',
+    tip: '색이 많은 곳에서 찍을수록 엑실림다운 쨍함이 나와요.',
+    color: Color(0xFFC9CBCE),
+    body: Body.slim,
+    photo: true,
+    credit: 'Varzio · CC BY-SA 4.0 · Wikimedia Commons',
+    films: [
+      Film(
+          id: 'exilim_a', code: 'A', name: '엑실림 비비드', mood: '진한 원색 · 센 대비 · 따뜻한 피부',
+          gain: [1.06, 1.0, 0.94], exposure: 1.04, contrast: 1.35, saturation: 1.42, mix: [1.08, -0.04, -0.04, -0.03, 1.06, -0.03, -0.02, -0.02, 1.04], shadow: [0.0, 0.0, 0.02], highlight: [0.03, 0.02, -0.02], clip: 0.14, res: 1200, sharpen: 0.9, bloom: 0.1, chroma: 1.2, grain: 0.04, vignette: 0.2, jpeg: 74),
+      Film(
+          id: 'exilim_b', code: 'B', name: '레트로', mood: '낮은 대비 + 세피아 (BEST SHOT "Retro")',
+          exposure: 1.06, contrast: 0.86, saturation: 0.15, shadow: [0.05, 0.02, -0.04], highlight: [0.08, 0.04, -0.06], fade: 0.12, roll: 0.4, res: 1200, sharpen: 0.4, bloom: 0.15, chroma: 1.0, grain: 0.06, grainSize: 1.4, vignette: 0.35, jpeg: 72),
+    ],
+  ),
+  Camera(
+    id: 'samsung',
+    code: 'L730',
+    model: 'SAMSUNG VLUU L730 (DIGIMAX L730)',
+    spec: '2007 · CCD 1/2.5", 7.2MP',
+    tagEn: 'CLEAN CRISP\nKOREAN DIGICAM',
+    desc: '한국 사람이라면 한 번쯤 써 본 삼성 블루 디카예요',
+    story: '한국 사람이라면 한 번쯤 써 본 삼성 블루 디카예요. 선명하게 또렷하고 색은 담백한 편이에요. 어두운 곳에선 노이즈가 좀 끼어요.',
+    best: '교복 시절 같은 일상, 교실·학원, 친구들 단체 사진',
+    tip: '밝은 낮에 찍으면 또렷하고, 실내에선 노이즈가 그 시절 느낌을 더해 줘요.',
+    color: Color(0xFF3A3D44),
+    body: Body.slim,
+    photo: true,
+    credit: 'Bourgeois.A · CC BY-SA 3.0 · Wikimedia Commons',
+    films: [
+      Film(
+          id: 'samsung_a', code: 'A', name: '담백한 또렷함', mood: '깨끗한 흰색 · 담백한 색 · 또렷한 윤곽',
+          gain: [0.98, 1.0, 1.04], exposure: 1.04, contrast: 1.15, saturation: 1.0, mix: [1.02, 0.0, -0.02, -0.02, 1.03, -0.01, 0.0, 0.0, 1.02], shadow: [-0.01, 0.0, 0.03], highlight: [0.0, 0.01, 0.02], clip: 0.1, res: 1200, sharpen: 0.8, bloom: 0.08, chroma: 1.2, grain: 0.055, vignette: 0.18, jpeg: 72),
+      Film(
+          id: 'samsung_b', code: 'B', name: '블루', mood: '푸른 톤으로 물든 사진 (카메라 Colour 효과 "Blue")',
+          exposure: 1.04, contrast: 1.1, saturation: 0.3, shadow: [-0.05, 0.0, 0.1], highlight: [-0.03, 0.01, 0.07], fade: 0.05, res: 1200, sharpen: 0.6, chroma: 1.0, grain: 0.06, vignette: 0.25, jpeg: 72),
+    ],
+  ),
+  Camera(
+    id: 'grd',
+    code: 'GR DIGITAL IV',
+    model: 'RICOH GR DIGITAL IV',
+    spec: '2011 · CCD 1/1.7", 10MP (28mm F1.9 단렌즈)',
+    tagEn: 'STREET SNAP\nPOSITIVE FILM',
+    desc: '거리 사진가들이 주머니에 넣고 다니던 스냅 카메라예요',
+    story: '거리 사진가들이 주머니에 넣고 다니던 스냅 카메라예요. "포지티브 필름" 모드는 색이 진하고 살짝 포스터처럼 나오고, 고대비 흑백은 입자가 거칠고 강렬해요.',
+    best: '거리 스냅, 골목, 그림자 진 건물',
+    tip: '한 걸음 다가가서 그림자를 크게 넣어 찍어 보세요.',
+    color: Color(0xFF1E1E20),
+    body: Body.compact,
+    photo: true,
+    credit: 'Toshiyuki IMAI from Kyoto, Japan · CC BY-SA 2.0 · Wikimedia Commons',
+    films: [
+      Film(
+          id: 'grd_a', code: 'A', name: '포지티브 필름', mood: '진한 슬라이드 필름 · 살짝 포스터 같은 색',
+          gain: [1.04, 0.99, 0.97], exposure: 0.95, contrast: 1.32, saturation: 1.36, mix: [1.08, -0.04, -0.04, -0.04, 1.08, -0.04, -0.03, -0.03, 1.06], shadow: [-0.04, 0.01, 0.07], highlight: [0.06, 0.02, -0.04], res: 1440, sharpen: 0.8, bloom: 0.05, chroma: 0.6, grain: 0.035, vignette: 0.32, jpeg: 86, ev: -0.3),
+      Film(
+          id: 'grd_b', code: 'B', name: '하이 콘트라스트 흑백', mood: '거친 입자 · 깊은 검정 · 강한 비네팅',
+          exposure: 1.04, contrast: 1.75, mono: true, res: 1440, sharpen: 0.7, grain: 0.15, grainSize: 1.6, vignette: 0.5, jpeg: 84, ev: -0.3),
+    ],
+  ),
+  Camera(
+    id: 'g10',
+    code: 'G10',
+    model: 'CANON POWERSHOT G10',
+    spec: '2008 · CCD 1/1.7", 14.7MP',
+    tagEn: 'DIAL CLASSIC\nCANON CCD',
+    desc: '묵직한 다이얼이 달린 캐논의 고급 똑딱이예요',
+    story: '묵직한 다이얼이 달린 캐논의 고급 똑딱이예요. 기본 색은 정확하고 차분한 편이고, "포지티브 필름" 모드로 바꾸면 파랑·초록·빨강이 필름처럼 진해져요.',
+    best: '여행 풍경, 하늘과 바다, 꽃밭',
+    tip: '맑은 날 하늘을 넉넉히 넣으면 포지티브 필름의 파랑이 예뻐요.',
+    color: Color(0xFF242426),
+    body: Body.compact,
+    photo: true,
+    credit: 'Rama · CC BY-SA 2.0 fr · Wikimedia Commons',
+    films: [
+      Film(
+          id: 'g10_a', code: 'A', name: '마이 컬러 끔', mood: '정확하고 차분한 색 · 깨끗한 화질',
+          gain: [1.02, 1.0, 0.98], exposure: 1.02, contrast: 1.05, saturation: 1.02, shadow: [0.0, 0.0, 0.01], highlight: [0.01, 0.01, 0.0], clip: 0.06, res: 1600, sharpen: 0.6, bloom: 0.06, chroma: 0.6, grain: 0.03, vignette: 0.15, jpeg: 86),
+      Film(
+          id: 'g10_b', code: 'B', name: '포지티브 필름', mood: '파랑·초록·빨강을 필름처럼 진하게 (My Colors "Positive Film")',
+          gain: [1.0, 1.0, 1.0], exposure: 1.0, contrast: 1.16, saturation: 1.3, mix: [1.12, -0.06, -0.06, -0.05, 1.12, -0.07, -0.04, -0.06, 1.12], shadow: [0.0, 0.0, 0.03], highlight: [0.02, 0.01, -0.01], clip: 0.06, res: 1600, sharpen: 0.6, chroma: 0.6, grain: 0.035, vignette: 0.2, jpeg: 86),
+    ],
+  ),
+  Camera(
+    id: 'x100v',
+    code: 'X100V',
+    model: 'FUJIFILM X100V',
+    spec: '2020 · X-Trans CMOS 4, APS-C, 26.1MP',
+    tagEn: 'FILM SIMULATION\nCLASSIC NEG',
+    desc: '요즘 가장 인기 있는 "필름 감성" 디지털 카메라예요',
+    story: '요즘 가장 인기 있는 "필름 감성" 디지털 카메라예요. 클래식 네거티브는 슈페리아 필름처럼 단단한 대비에 그림자는 청록, 밝은 곳은 자줏빛으로 갈라지고, 클래식 크롬은 채도를 눌러 잡지 사진처럼 차분해요.',
+    best: '카페, 골목, 여행 일상, 노을',
+    tip: '클래식 네거티브는 노출을 살짝 밝게 찍을 때 제일 예뻐요.',
+    color: Color(0xFFD4D2CC),
+    body: Body.rangefinder,
+    photo: true,
+    credit: '昼落ち · CC BY-SA 4.0 · Wikimedia Commons',
+    films: [
+      Film(
+          id: 'x100v_a', code: 'A', name: '클래식 네거티브', mood: '단단한 대비 · 청록 그림자 · 자줏빛 하이라이트',
+          gain: [1.02, 1.0, 0.97], exposure: 1.04, contrast: 1.3, saturation: 0.85, mix: [1.04, -0.02, -0.02, -0.03, 1.05, -0.02, -0.02, 0.05, 0.97], shadow: [-0.04, 0.04, 0.04], highlight: [0.05, 0.0, 0.03], roll: 0.3, res: 1600, sharpen: 0.4, bloom: 0.05, grain: 0.035, grainSize: 1.2, vignette: 0.2, jpeg: 94, ev: 0.3),
+      Film(
+          id: 'x100v_b', code: 'B', name: '클래식 크롬', mood: '눌린 채도 · 차가운 그림자 · 자주색 억제',
+          gain: [1.0, 1.0, 0.98], exposure: 1.0, contrast: 1.25, saturation: 0.68, mix: [1.0, 0.02, -0.02, -0.02, 1.02, 0.0, 0.0, 0.02, 0.98], shadow: [-0.02, 0.01, 0.05], highlight: [0.03, 0.03, 0.0], roll: 0.35, res: 1600, sharpen: 0.4, grain: 0.035, grainSize: 1.2, vignette: 0.22, jpeg: 94),
+    ],
+  ),
+  Camera(
+    id: 'm9',
+    code: 'M9',
+    model: 'LEICA M9',
+    spec: '2009 · Kodak KAF-18500 CCD, 35mm 풀프레임, 18MP',
+    tagEn: 'KODAK CCD\nFULL FRAME',
+    desc: '코닥 CCD를 단 마지막 세대 라이카예요',
+    story: '코닥 CCD를 단 마지막 세대 라이카예요. 코다크롬 슬라이드를 목표로 만들었다는 이야기가 있을 만큼 빨강은 짙고 살짝 자줏빛, 파랑은 진하고 깊게 나와요. 선이 또렷하면서도 필름처럼 묵직한 맛이 있어요.',
+    best: '골목의 빨간 간판, 파란 하늘, 인물 스냅',
+    tip: '빨강이나 파랑이 들어간 장면에서 M9 특유의 짙은 색이 살아나요.',
+    color: Color(0xFF1F1F21),
+    body: Body.rangefinder,
+    photo: true,
+    credit: 'Julien Min GONG · CC BY 2.0 · Wikimedia Commons',
+    films: [
+      Film(
+          id: 'm9_a', code: 'A', name: 'M9 CCD 컬러', mood: '짙은 자줏빛 빨강 · 깊은 파랑 · 묵직한 대비',
+          gain: [1.03, 0.99, 0.98], exposure: 0.98, contrast: 1.28, saturation: 1.16, mix: [1.08, -0.06, -0.02, -0.03, 1.04, -0.01, 0.03, -0.05, 1.1], shadow: [0.0, -0.01, 0.03], highlight: [0.03, 0.02, -0.01], roll: 0.2, res: 1600, sharpen: 0.7, chroma: 0.4, grain: 0.03, vignette: 0.3, jpeg: 92, ev: -0.3),
+      Film(
+          id: 'm9_b', code: 'B', name: '블랙 앤 화이트', mood: '고운 입자의 단단한 흑백 (Color Saturation → B&W)',
+          exposure: 1.0, contrast: 1.35, mono: true, roll: 0.2, res: 1600, sharpen: 0.7, grain: 0.05, grainSize: 1.1, vignette: 0.32, jpeg: 92),
+    ],
+  ),
+  Camera(
+    id: 'd200',
+    code: 'D200',
+    model: 'NIKON D200',
+    spec: '2005 · CCD DX (23.6×15.8mm), 10.2MP',
+    tagEn: 'CCD KING\nDENSE COLOR',
+    desc: '"CCD 색감의 왕"이라고 불리는 니콘 DSLR이에요',
+    story: '"CCD 색감의 왕"이라고 불리는 니콘 DSLR이에요. 색이 짙고 덩어리감 있게 나와서 요즘 카메라로는 이 맛을 내기 어렵다는 평이 많아요. "모어 비비드"로 두면 색이 한층 더 튀어요.',
+    best: '풍경, 가을 단풍, 자동차·간판 같은 원색',
+    tip: '햇빛이 비스듬한 오후에 찍으면 짙은 CCD 색이 잘 살아요.',
+    color: Color(0xFF202022),
+    body: Body.dslr,
+    photo: true,
+    credit: 'Jastrow · CC BY 2.5 · Wikimedia Commons',
+    films: [
+      Film(
+          id: 'd200_a', code: 'A', name: '노멀', mood: '짙고 덩어리감 있는 CCD 색 · 단단한 그림자',
+          gain: [1.03, 1.01, 0.96], exposure: 1.0, contrast: 1.2, saturation: 1.14, mix: [1.06, -0.03, -0.03, -0.03, 1.06, -0.03, -0.01, -0.02, 1.03], shadow: [0.0, 0.01, 0.01], highlight: [0.02, 0.01, -0.02], clip: 0.08, res: 1600, sharpen: 0.6, grain: 0.025, vignette: 0.18, jpeg: 92),
+      Film(
+          id: 'd200_b', code: 'B', name: '모어 비비드', mood: '채도와 대비를 한껏 올린 색 (Optimize Image "More vivid")',
+          gain: [1.03, 1.0, 0.96], exposure: 1.0, contrast: 1.36, saturation: 1.4, mix: [1.1, -0.05, -0.05, -0.04, 1.1, -0.06, -0.02, -0.04, 1.06], shadow: [0.0, 0.0, 0.02], highlight: [0.02, 0.01, -0.02], clip: 0.1, res: 1600, sharpen: 0.9, grain: 0.025, vignette: 0.2, jpeg: 92),
+    ],
+  ),
+  Camera(
+    id: 'eos5d2',
+    code: '5D MARK II',
+    model: 'CANON EOS 5D MARK II',
+    spec: '2008 · CMOS 35mm 풀프레임, 21.1MP',
+    tagEn: 'WARM SKIN\nFULL FRAME',
+    desc: '웨딩·인물 사진가들이 오래 쓴 "오두막"이에요',
+    story: '웨딩·인물 사진가들이 오래 쓴 "오두막"이에요. 캐논 색답게 피부가 따뜻하고 발그레하게 나오는 걸로 유명해요. "포트레이트" 스타일은 피부를 붉은 쪽으로 밝게, "페이스풀"은 눈으로 본 색 그대로 담백하게 담아요.',
+    best: '인물, 웨딩, 실내 자연광',
+    tip: '창가 자연광에서 인물을 찍으면 캐논 피부색이 제일 예뻐요.',
+    color: Color(0xFF222224),
+    body: Body.dslr,
+    photo: true,
+    credit: 'Charles Lanteigne; edited by jjron (increased canvas size) · CC BY-SA 3.0 · Wikimedia Commons',
+    films: [
+      Film(
+          id: 'eos5d2_a', code: 'A', name: '포트레이트', mood: '따뜻하고 발그레한 피부 · 부드러운 선명도',
+          gain: [1.06, 0.99, 0.95], exposure: 1.06, contrast: 1.05, saturation: 1.06, mix: [1.05, -0.01, -0.04, -0.01, 1.02, -0.01, 0.0, -0.01, 1.0], shadow: [0.02, 0.0, 0.01], highlight: [0.04, 0.01, 0.0], roll: 0.35, res: 1600, sharpen: 0.2, bloom: 0.06, grain: 0.02, vignette: 0.18, jpeg: 94, soft: 0.2),
+      Film(
+          id: 'eos5d2_b', code: 'B', name: '페이스풀', mood: '눈으로 본 그대로 · 담백한 대비 · 샤픈 없음',
+          gain: [1.0, 1.0, 1.0], exposure: 1.0, contrast: 0.95, saturation: 0.95, roll: 0.3, res: 1600, sharpen: 0.0, grain: 0.02, vignette: 0.12, jpeg: 94),
+    ],
+  ),
+  Camera(
+    id: 'e500',
+    code: 'E-500',
+    model: 'OLYMPUS E-500 (EVOLT)',
+    spec: '2005 · Kodak 풀프레임 전송 CCD, 포서드(17.3×13mm), 8MP',
+    tagEn: 'KODAK CCD\nVIVID DEFAULT',
+    desc: '코닥 CCD를 쓴 올림푸스 DSLR이에요',
+    story: '코닥 CCD를 쓴 올림푸스 DSLR이에요. 기본값부터 "비비드"라서 색이 밝고 진하게 나오고, 정확한 색보다는 보기 좋은 색 쪽이에요. "뮤티드"로 바꾸면 납작하고 차분한 톤이 돼요.',
+    best: '꽃, 하늘, 여행 풍경',
+    tip: '파란 하늘이 있는 날 찍으면 코닥 CCD의 맑은 파랑이 살아요.',
+    color: Color(0xFF26272A),
+    body: Body.dslr,
+    photo: true,
+    credit: 'Michael Gatchell from Upplands Väsby, Sweden · CC BY 2.0 · Wikimedia Commons',
+    films: [
+      Film(
+          id: 'e500_a', code: 'A', name: '비비드', mood: '밝고 진한 색 · 맑은 파랑 · 보기 좋은 색',
+          gain: [1.0, 1.0, 1.03], exposure: 1.04, contrast: 1.18, saturation: 1.28, mix: [1.06, -0.03, -0.03, -0.04, 1.06, -0.02, -0.02, -0.03, 1.08], shadow: [-0.01, 0.0, 0.03], highlight: [0.02, 0.01, 0.0], clip: 0.08, res: 1600, sharpen: 0.6, grain: 0.035, vignette: 0.2, jpeg: 90),
+      Film(
+          id: 'e500_b', code: 'B', name: '뮤티드', mood: '납작한 톤 · 눌린 채도 (Picture Mode "Muted")',
+          gain: [1.01, 1.0, 1.0], exposure: 1.02, contrast: 0.86, saturation: 0.82, shadow: [0.0, 0.01, 0.02], highlight: [0.02, 0.01, 0.0], fade: 0.05, roll: 0.3, res: 1600, sharpen: 0.4, grain: 0.035, vignette: 0.18, jpeg: 90),
+    ],
+  ),
+  Camera(
+    id: 's5pro',
+    code: 'S5 PRO',
+    model: 'FUJIFILM FINEPIX S5 PRO',
+    spec: '2006 · Super CCD SR Pro, APS-C, 12MP (S+R 화소 각 6.17M)',
+    tagEn: 'SUPER CCD\nSOFT HIGHLIGHT',
+    desc: '니콘 D200 몸체에 후지 센서를 넣은 카메라예요',
+    story: '니콘 D200 몸체에 후지 센서를 넣은 카메라예요. 밝은 곳이 잘 안 날아가고 아주 부드럽게 넘어가서, 피부색이 풍부하고 고운 걸로 유명해요. F1은 네거티브 필름처럼 부드럽고, F2는 슬라이드 필름처럼 진하고 쨍해요.',
+    best: '인물, 웨딩, 역광 사진',
+    tip: '역광이나 하늘이 밝은 장면에서도 겁내지 말고 찍어 보세요. 밝은 곳이 부드럽게 남아요.',
+    color: Color(0xFF1F2022),
+    body: Body.dslr,
+    photo: true,
+    credit: 'Arne List · CC BY-SA 2.0 · Wikimedia Commons',
+    films: [
+      Film(
+          id: 's5pro_a', code: 'A', name: 'F1 네거티브', mood: '고운 피부 · 부드럽게 눌린 밝은 곳 · 넓은 계조',
+          gain: [1.04, 1.0, 0.97], exposure: 1.04, contrast: 0.96, saturation: 1.04, mix: [1.03, 0.0, -0.03, -0.02, 1.03, -0.01, -0.01, 0.02, 0.99], shadow: [0.0, 0.02, 0.02], highlight: [0.03, 0.01, 0.0], roll: 0.75, res: 1600, sharpen: 0.4, bloom: 0.05, grain: 0.025, vignette: 0.15, jpeg: 92),
+      Film(
+          id: 's5pro_b', code: 'B', name: 'F2 슬라이드', mood: '높은 대비 · 높은 채도 (슬라이드 필름)',
+          gain: [1.0, 1.0, 1.0], exposure: 1.0, contrast: 1.35, saturation: 1.36, mix: [1.06, -0.03, -0.03, -0.04, 1.1, -0.06, -0.02, -0.02, 1.06], shadow: [-0.01, 0.01, 0.03], highlight: [0.02, 0.01, 0.0], roll: 0.4, res: 1600, sharpen: 0.6, grain: 0.025, vignette: 0.2, jpeg: 92),
+    ],
+  ),
+  Camera(
+    id: 'k10d',
+    code: 'K10D',
+    model: 'PENTAX K10D',
+    spec: '2006 · CCD APS-C (23.5×15.7mm), 10.2MP',
+    tagEn: 'BOLD RED GREEN\nPENTAX CCD',
+    desc: '튼튼한 방진방적 몸체의 펜탁스 CCD DSLR이에요',
+    story: '튼튼한 방진방적 몸체의 펜탁스 CCD DSLR이에요. 빨강과 초록이 살짝 과하게 진하고, 노랑은 초록 쪽으로, 빨강은 주황 쪽으로 기우는 개성이 있어요. "브라이트"는 진하고 또렷하게, "내추럴"은 차분하게 나와요.',
+    best: '숲, 들판, 가을 산, 자연 풍경',
+    tip: '초록이 많은 곳에서 브라이트로 찍으면 펜탁스 초록이 확 살아요.',
+    color: Color(0xFF232325),
+    body: Body.dslr,
+    photo: true,
+    credit: 'Henrik Jönsson · CC BY-SA 3.0 · Wikimedia Commons',
+    films: [
+      Film(
+          id: 'k10d_a', code: 'A', name: '브라이트', mood: '진한 초록 · 주황빛 빨강 · 또렷한 대비',
+          gain: [1.03, 1.02, 0.94], exposure: 1.02, contrast: 1.25, saturation: 1.3, mix: [1.08, 0.02, -0.1, -0.02, 1.1, -0.08, -0.02, 0.0, 1.02], shadow: [-0.01, 0.02, 0.01], highlight: [0.03, 0.02, -0.02], clip: 0.06, res: 1600, sharpen: 0.8, grain: 0.03, vignette: 0.18, jpeg: 90),
+      Film(
+          id: 'k10d_b', code: 'B', name: '내추럴', mood: '차분한 채도 · 부드러운 대비 (기본값)',
+          gain: [1.02, 1.01, 0.97], exposure: 1.02, contrast: 1.05, saturation: 1.04, mix: [1.04, 0.01, -0.05, -0.01, 1.05, -0.04, -0.01, 0.0, 1.01], shadow: [0.0, 0.01, 0.01], highlight: [0.02, 0.01, -0.01], res: 1600, sharpen: 0.5, grain: 0.03, vignette: 0.15, jpeg: 90),
     ],
   ),
 ];

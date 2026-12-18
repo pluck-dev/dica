@@ -147,7 +147,13 @@ class CameraArt extends StatelessWidget {
   const CameraArt({super.key, required this.cam, this.width = 130});
 
   @override
-  Widget build(BuildContext context) => SizedBox(width: width, height: width * 0.68, child: CustomPaint(painter: _CamPainter(cam)));
+  Widget build(BuildContext context) => SizedBox(
+        width: width,
+        height: width * 0.68,
+        child: cam.photo
+            ? Image.asset('assets/cams/${cam.id}.webp', fit: BoxFit.contain, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => CustomPaint(painter: _CamPainter(cam)))
+            : CustomPaint(painter: _CamPainter(cam)),
+      );
 }
 
 class _CamPainter extends CustomPainter {
@@ -176,13 +182,16 @@ class _CamPainter extends CustomPainter {
       case Body.compact:
         r = Rect.fromLTWH(w * 0.08, h * 0.14, w * 0.84, h * 0.7);
       case Body.bridge:
+      case Body.dslr:
         r = Rect.fromLTWH(w * 0.12, h * 0.16, w * 0.82, h * 0.68);
+      case Body.rangefinder:
+        r = Rect.fromLTWH(w * 0.06, h * 0.2, w * 0.88, h * 0.62);
     }
     c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(r.right - w * 0.24, r.top - h * 0.06, w * 0.13, h * 0.08), const Radius.circular(3)), body);
     final rr = RRect.fromRectAndRadius(r, Radius.circular(cam.body == Body.slim ? 6 : 10));
     c.drawRRect(rr, body);
     c.drawRRect(rr, edge);
-    if (cam.body == Body.bridge) {
+    if (cam.body == Body.bridge || cam.body == Body.dslr) {
       final grip = RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.04, h * 0.14, w * 0.2, h * 0.72), const Radius.circular(12));
       c.drawRRect(grip, Paint()..color = const Color(0xFF1D1D1F));
     }

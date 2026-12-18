@@ -20,3 +20,10 @@
 - 동영상: CameraController.startVideoRecording → video.dart가 ffmpeg(ffmpeg_kit_flutter_new_min_gpl, libx264)로 같은 필름 색(filmCube = 사진 _color로 만든 33단계 .cube → lut3d)·흐림·비네팅·입자·날짜 PNG overlay를 입혀 갤러리 "디카"에 저장. 실패하면 원본 저장. 최대 60초, 가로 최대 720. 그래서 APK가 56→121MB(ABI 분리 안 함).
 - 마이크: Rig(audio: true)는 디카 화면만. 권한 거부로 열기 실패하면 소리 없이 다시 연다. 네컷은 audio false 그대로.
 - 0.5x: CameraX 최소 줌이 1 미만이면 그 값으로 줌, 아니면 초광각 렌즈로 전환(iOS lensType ultraWide, 안드로이드는 뒤 카메라가 하나 더 있으면 초광각으로 추정 — 망원이면 틀릴 수 있음, 실기기 확인 전).
+
+# 카메라 18대 · 실제 제품 사진 누끼 (2026-12-18)
+- 사용자 요구: 그린 카메라 말고 "실제 카메라 사진 누끼". 사진은 Wikimedia Commons(CC BY/BY-SA/PD)만 쓴다 → 저작자·라이선스를 Camera.credit으로 설명 화면에 꼭 표시(BY-SA는 누끼도 같은 라이선스). 브랜드 로고가 보여 스토어 정식 출시 땐 상표 검토 필요.
+- 흐름: research/cameras.json(조사: 기종·근거 출처·필름값·사진 URL) → D:\dev\tools\cutout.py(cutout-venv, rembg birefnet-general; Commons 원본은 429라 /thumb/1280px- 주소로) → assets/cams/{id}.webp(560px) → research/_gen/to_dart.py가 look.dart 카메라 블록 생성. 기존 6대는 계열 대표 모델 사진(spec에 "사진 DSC-W170 …").
+- 필름 모드 이름은 그 카메라에 실제 있던 모드만(예: FinePix에 '클래식 크롬'은 2014년 이후라 'F-크롬'으로 고침). 새 기종 수치는 리뷰 경향을 과장한 추정값. res 상한 1600.
+- 테스트 "카메라마다 색이 눈에 띄게 다르다"는 이제 너무 비슷한 쌍을 한꺼번에 보여 준다(grd-lumix가 걸려 GR 포지티브를 조정함).
+- 아이폰 anaconda pip가 깨져 있음 → 파이썬 도구는 uv venv --python-preference only-managed로.

@@ -83,13 +83,15 @@ void main() {
       means[cam.id] = [r / n, g / n, b / n];
     }
     final ids = means.keys.toList();
+    final bad = <String>[];
     for (var i = 0; i < ids.length; i++) {
       for (var j = i + 1; j < ids.length; j++) {
         final a = means[ids[i]]!, c = means[ids[j]]!;
         final d = ((a[0] - c[0]).abs() + (a[1] - c[1]).abs() + (a[2] - c[2]).abs());
-        expect(d, greaterThan(8), reason: '${ids[i]} vs ${ids[j]} 평균색 차이 $d');
+        if (d <= 8) bad.add('${ids[i]}-${ids[j]} ${d.toStringAsFixed(1)}');
       }
     }
+    expect(bad, isEmpty, reason: '평균색이 너무 비슷한 카메라: $bad');
   });
 
   test('미리보기 색 행렬은 현상 색과 비슷하다', () {
