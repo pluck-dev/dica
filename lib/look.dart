@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart' show Color;
 import 'package:image/image.dart' as img;
 
+import 'beauty.dart';
+
 /// 필름 하나 = 색(색온도·채널 섞기·톤 곡선·갈라 물들이기) + 질감(화소·번짐·선명도·색수차·입자·JPEG 뭉개짐·빛샘).
 /// 기종별 공식 설정값은 공개된 게 없어서, 리뷰·기사에 나온 경향을 눈에 띄게 과장해 옮겼다.
 class Film {
@@ -708,7 +710,9 @@ class DevelopJob {
   final bool mirror;
   /// 저장 비율 (가로/세로). 기본 3:4.
   final double aspect;
-  const DevelopJob(this.bytes, this.filmId, this.stamp, this.flash, this.time, {this.mirror = false, this.aspect = 3 / 4});
+  /// 얼굴 보정(바로 세운 사진 기준, 뒤집기 전).
+  final List<Warp> warps;
+  const DevelopJob(this.bytes, this.filmId, this.stamp, this.flash, this.time, {this.mirror = false, this.aspect = 3 / 4, this.warps = const []});
 }
 
 img.Image _cropAspect(img.Image im, double aspect) {
@@ -724,6 +728,7 @@ Uint8List develop(DevelopJob j) {
   final f = filmById(j.filmId);
   var im = img.decodeImage(j.bytes)!;
   im = img.bakeOrientation(im);
+  if (j.warps.isNotEmpty) im = applyWarps(im, j.warps);
   if (j.mirror) im = img.flipHorizontal(im);
   im = _cropAspect(im, j.aspect);
   if (im.width > f.res) im = img.copyResize(im, width: f.res, interpolation: img.Interpolation.average);

@@ -27,3 +27,10 @@
 - 필름 모드 이름은 그 카메라에 실제 있던 모드만(예: FinePix에 '클래식 크롬'은 2014년 이후라 'F-크롬'으로 고침). 새 기종 수치는 리뷰 경향을 과장한 추정값. res 상한 1600.
 - 테스트 "카메라마다 색이 눈에 띄게 다르다"는 이제 너무 비슷한 쌍을 한꺼번에 보여 준다(grd-lumix가 걸려 GR 포지티브를 조정함).
 - 이 PC의 anaconda pip가 깨져 있음 → 파이썬 도구는 uv venv --python-preference only-managed로.
+
+# 얼굴 보정: 브이라인·코 (2026-12-19)
+- 흐름: 디카 화면에서 보정을 켜면 startImageStream(안드로이드 nv21로 열기 — ML Kit가 nv21만 받음) → 80ms마다 ML Kit 얼굴 윤곽(google_mlkit_face_detection, fast) → beauty.dart warpForFace가 턱 4점 안쪽 밀기 + 턱끝 내리기 + 코 가로 좁히기(Warp, 정규화 좌표) → 미리보기는 shaders/beauty.frag를 ImageFilter.shader(Impeller 전용)로 Viewfinder에 씌움(FittedBox clipBehavior hardEdge 필수: 필터 상자 = 뷰파인더). 사진은 찍은 JPEG를 파일로 써서 accurate 모드로 다시 찾고 develop에서 bakeOrientation 뒤·뒤집기 전에 applyWarps.
+- 녹화 중엔 영상 흐름을 멈춘다(녹화와 동시 실행 보장 안 됨) → 동영상엔 보정 없음.
+- 세기 확인: test/beauty_test.dart가 가짜 타원 얼굴로 test/shots/beauty.png(끔·약·중·강)를 만든다. 강에서 볼이 꺾이지 않게 반지름을 넓게 둠.
+- iOS: ML Kit는 iOS 15.0+(pbxproj 올림), 그리고 아직 안 한 것 — Runner OTHER_LDFLAGS에 -ObjC, GoogleMVFaceDetectorResources.bundle을 Copy Bundle Resources에(d-date/google-mlkit-swiftpm 9.0.3). 안 하면 iOS에서 얼굴 찾기가 안 될 수 있음.
+- 함정: 파이썬 텍스트 모드로 읽고 '\n'→'\r\n' 바꿔 쓰면 \r\r\n이 된다(camera_screen.dart가 한 번 그렇게 됨). 바이너리로 읽고 쓸 것.

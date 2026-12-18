@@ -40,6 +40,7 @@ dependencies:
   path_provider: ^2.1.6
   share_plus: ^13.3.1
   ffmpeg_kit_flutter_new_min_gpl: ^4.0.0
+  google_mlkit_face_detection: ^1.0.3
 
 dev_dependencies:
   flutter_test:
@@ -74,6 +75,8 @@ flutter:
 
   assets:
     - assets/cams/
+  shaders:
+    - shaders/beauty.frag
 
   # To add assets to your application, add an assets section, like this:
   # assets:

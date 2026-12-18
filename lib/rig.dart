@@ -4,6 +4,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'beauty.dart';
 import 'look.dart';
 import 'ui.dart';
 
@@ -65,7 +66,7 @@ class Rig extends ChangeNotifier {
       ResolutionPreset.veryHigh,
       enableAudio: audio,
       // 영상 흐름(움짤)용 형식. 사진은 따로 JPEG로 나온다.
-      imageFormatGroup: Platform.isIOS ? ImageFormatGroup.bgra8888 : ImageFormatGroup.yuv420,
+      imageFormatGroup: Platform.isIOS ? ImageFormatGroup.bgra8888 : ImageFormatGroup.nv21,
     );
     try {
       await c.initialize();
@@ -146,7 +147,9 @@ class Viewfinder extends StatelessWidget {
   final Rig rig;
   final Film film;
   final bool flash;
-  const Viewfinder({super.key, required this.rig, required this.film, this.flash = false});
+  /// 얼굴 보정(뷰파인더 상자 기준). null이면 그대로.
+  final Warp? warp;
+  const Viewfinder({super.key, required this.rig, required this.film, this.flash = false, this.warp});
 
   /// 뷰파인더 안 좌표(0~1) → 카메라 전체 화면 좌표(0~1). 꽉 채우며 잘린 만큼 보정.
   static Offset toSensor(Offset local, Size box, CameraController c) {
@@ -176,7 +179,11 @@ class Viewfinder extends StatelessWidget {
         child: FilmLook(
           film: film,
           flash: flash,
-          child: FittedBox(fit: BoxFit.cover, child: SizedBox(width: w, height: h, child: CameraPreview(c))),
+          child: () {
+            final box = FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: SizedBox(width: w, height: h, child: CameraPreview(c)));
+            final f = warp == null ? null : beautyFilter(warp!);
+            return f == null ? box : ImageFiltered(imageFilter: f, child: box);
+          }(),
         ),
       ),
     );
