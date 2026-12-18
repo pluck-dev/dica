@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:image/image.dart' as img;
 
+import 'facefx.dart';
+
 /// 얼굴 보정: 브이라인(턱 안쪽으로 밀기 + 턱끝 살짝 내리기), 코(가로로 좁히기).
 /// 좌표는 모두 정규화: 중심은 가로·세로 0~1, 길이(반지름·이동)는 가로 길이 비율.
 
@@ -47,7 +49,10 @@ class Warp {
     if (b.pushes.length != pushes.length) return b;
     double l(double x, double y) => x + (y - x) * t;
     return Warp(
-      [for (var i = 0; i < pushes.length; i++) WarpPush(l(pushes[i].cx, b.pushes[i].cx), l(pushes[i].cy, b.pushes[i].cy), l(pushes[i].r, b.pushes[i].r), l(pushes[i].mx, b.pushes[i].mx), l(pushes[i].my, b.pushes[i].my))],
+      [
+        for (var i = 0; i < pushes.length; i++)
+          WarpPush(l(pushes[i].cx, b.pushes[i].cx), l(pushes[i].cy, b.pushes[i].cy), l(pushes[i].r, b.pushes[i].r), l(pushes[i].mx, b.pushes[i].mx), l(pushes[i].my, b.pushes[i].my)),
+      ],
       nx: l(nx, b.nx),
       ny: l(ny, b.ny),
       nrx: l(nrx, b.nrx),
@@ -158,8 +163,11 @@ final _still = FaceDetector(options: FaceDetectorOptions(enableContours: true, p
 final _live = FaceDetector(options: FaceDetectorOptions(enableContours: true, performanceMode: FaceDetectorMode.fast, minFaceSize: 0.15));
 
 /// 찍은 사진(JPEG 바이트)에서 얼굴마다 보정을 만든다. 좌표는 방향을 바로 세운 사진 기준(뒤집기 전).
-Future<List<Warp>> warpsForPhoto(Uint8List jpeg, BeautyLevel lv) async {
-  if (!lv.on || !(Platform.isAndroid || Platform.isIOS)) return const [];
+Future<List<Warp>> warpsForPhoto(Uint8List jpeg, BeautyLevel lv) async => (await photoFaces(jpeg, lv, shapes: false)).$1;
+
+/// 사진 속 얼굴 → (보정, 얼굴 모양). 둘 다 바로 세운 사진 정규화.
+Future<(List<Warp>, List<FaceShape>)> photoFaces(Uint8List jpeg, BeautyLevel lv, {bool shapes = true}) async {
+  if (!(lv.on || shapes) || !(Platform.isAndroid || Platform.isIOS)) return (const <Warp>[], const <FaceShape>[]);
   try {
     final dir = Directory.systemTemp;
     final f = File('${dir.path}/beauty_${DateTime.now().microsecondsSinceEpoch}.jpg')..writeAsBytesSync(jpeg);
@@ -169,12 +177,55 @@ Future<List<Warp>> warpsForPhoto(Uint8List jpeg, BeautyLevel lv) async {
     try {
       f.deleteSync();
     } catch (_) {}
-    if (dec == null || faces.isEmpty) return const [];
+    if (dec == null || faces.isEmpty) return (const <Warp>[], const <FaceShape>[]);
     final o = img.bakeOrientation(dec);
-    return [for (final face in faces.take(4)) ?warpForFace(face, o.width.toDouble(), o.height.toDouble(), lv)];
+    final w = o.width.toDouble(), h = o.height.toDouble();
+    return (lv.on ? [for (final face in faces.take(4)) ?warpForFace(face, w, h, lv)] : const <Warp>[], shapes ? [for (final face in faces.take(4)) ?shapeOf(face, w, h)] : const <FaceShape>[]);
   } catch (e) {
     debugPrint('얼굴 찾기 실패: $e');
-    return const [];
+    return (const <Warp>[], const <FaceShape>[]);
+  }
+}
+
+/// 카메라 영상 한 장 분석 결과(바로 세운 영상 정규화).
+class FrameResult {
+  final Warp? warp;
+  final FaceShape? shape;
+  final Rect? portal;
+  const FrameResult(this.warp, this.shape, this.portal);
+}
+
+/// 카메라 영상 → InputImage + 바로 세운 크기.
+(InputImage, double, double)? frameInput(CameraImage im, CameraDescription cam) {
+  final rot = InputImageRotationValue.fromRawValue(cam.sensorOrientation) ?? InputImageRotation.rotation0deg;
+  if (Platform.isAndroid && im.planes.length != 1) return null; // nv21만
+  final input = InputImage.fromBytes(
+    bytes: im.planes[0].bytes,
+    metadata: InputImageMetadata(
+      size: ui.Size(im.width.toDouble(), im.height.toDouble()),
+      rotation: rot,
+      format: Platform.isAndroid ? InputImageFormat.nv21 : InputImageFormat.bgra8888,
+      bytesPerRow: im.planes[0].bytesPerRow,
+    ),
+  );
+  final turned = Platform.isAndroid && (rot == InputImageRotation.rotation90deg || rot == InputImageRotation.rotation270deg);
+  return (input, (turned ? im.height : im.width).toDouble(), (turned ? im.width : im.height).toDouble());
+}
+
+/// 얼굴(보정·모양)과, 원하면 두 손 포털까지.
+Future<FrameResult?> analyzeFrame(CameraImage im, CameraDescription cam, BeautyLevel lv, {bool portal = false}) async {
+  try {
+    final fi = frameInput(im, cam);
+    if (fi == null) return null;
+    final (input, w, h) = fi;
+    final faces = await _live.processImage(input);
+    final Rect? pr = portal ? await portalForInput(input, w, h) : null;
+    if (faces.isEmpty) return pr == null ? null : FrameResult(null, null, pr);
+    final f = faces.reduce((a, b) => a.boundingBox.width > b.boundingBox.width ? a : b);
+    return FrameResult(lv.on ? warpForFace(f, w, h, lv) : null, shapeOf(f, w, h), pr);
+  } catch (e) {
+    debugPrint('영상 분석 실패: $e');
+    return null;
   }
 }
 

@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'dart:ui' show Rect;
 
 import 'package:dica/beauty.dart';
+import 'package:dica/facefx.dart';
+import 'package:flutter/painting.dart' show Offset;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:image/image.dart' as img;
@@ -73,5 +75,29 @@ void main() {
       img.compositeImage(sheet, rows[i], dstX: i * w);
     }
     File('test/shots/beauty.png').writeAsBytesSync(img.encodePng(img.copyResize(sheet, width: 1600)));
+  });
+
+  test('초록 마녀: 포털 안만 바뀌고, 고정이면 얼굴 전체', () {
+    const w = 600, h = 800;
+    List<Offset> ell(double cx, double cy, double rx, double ry, int n) => [for (var i = 0; i < n; i++) Offset((cx + rx * math.cos(i / n * 2 * math.pi)) / w, (cy + ry * math.sin(i / n * 2 * math.pi)) / h)];
+    final shape = FaceShape(ell(300, 380, 170, 230, 36), ell(235, 330, 40, 16, 16), ell(365, 330, 40, 16, 16), ell(300, 500, 60, 18, 20), 330 / h, 610 / h, 0.5);
+    img.Image skin() {
+      final im = img.Image(width: w, height: h);
+      img.fill(im, color: img.ColorRgb8(60, 60, 70));
+      img.fillCircle(im, x: 300, y: 380, radius: 200, color: img.ColorRgb8(225, 180, 150));
+      return im;
+    }
+
+    final half = applyWitch(skin(), WitchJob([shape], Rect.fromLTRB(0, 0.3, 1, 0.5)));
+    final full = applyWitch(skin(), WitchJob([shape], null));
+    // 포털 안(뺨 y=0.4)은 초록, 포털 밖(턱 y=0.7)은 원래 피부
+    expect(half.getPixel(200, 320).g, greaterThan(half.getPixel(200, 320).r));
+    expect(half.getPixel(300, 560).r, greaterThan(half.getPixel(300, 560).g));
+    expect(full.getPixel(300, 560).g, greaterThan(full.getPixel(300, 560).r));
+    final sheet = img.Image(width: w * 3, height: h);
+    img.compositeImage(sheet, skin(), dstX: 0);
+    img.compositeImage(sheet, half, dstX: w);
+    img.compositeImage(sheet, full, dstX: w * 2);
+    File('test/shots/witch.png').writeAsBytesSync(img.encodePng(img.copyResize(sheet, width: 1200)));
   });
 }
