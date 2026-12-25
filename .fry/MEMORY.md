@@ -4,6 +4,7 @@
 - 서명: 번들 kr.pluck.dica(bundleId H2DABNT8PL), 프로필 "Dica App Store"(M5BP2JWJD4), 퐁돌과 같은 배포 인증서·API 키(PP5Y833KK3)를 저장소 시크릿에 넣음. Release만 수동 서명.
 - 함정: App Store Connect 앱 레코드는 API로 못 만든다(apps CREATE 403) → 웹에서 Apple 로그인 후 '새로운 앱'. 레코드가 없으면 업로드 단계에서 "Unable to find App Store Connect app".
 - 2026-12-18 완료: 앱 레코드 "DICA 디카 필름"(6848988243) 웹에서 생성, 내부 그룹 "내부 테스터"(a571d716…) + admin·oyoujin97 INVITED. 업로드 전에 betaAppLocalizations(ko, 설명·피드백 메일)가 있어야 업로드 액션이 거부하지 않는다. 테스터는 빌드 VALID 뒤 POST /v1/betaTesterInvitations로 초대가 나간다. 빌드 번호 = 10 + run 번호.
+- 외부 테스터(2026-12-25): 팀원이 아닌 사람은 내부 그룹에 못 넣음 → 외부 그룹 "외부 테스터"(ea04bcdf…) 만들고 빌드 14를 애플 베타 심사에 제출(심사 연락처는 반죽 요리단 앱 것을 복사). 심사 통과 전엔 초대 메일이 안 감. 다음 빌드부터는 보통 바로 통과. ASC API 키 issuer는 07093b99-…(키 파일 ~/.appstore/AuthKey_PP5Y833KK3.p8).
 
 # 2.0 구조: 모드 분리 · 색/질감 엔진 · 움짤 (2026-12-18)
 - 홈에서 모드(디카 촬영 / 네컷 사진관)를 먼저 고르고 카메라를 고른다. 두 흐름은 화면이 완전히 따로(camera_screen.dart / booth.dart). 디자인은 전부 종이색 키오스크 한 가지(ui.dart 토큰) — 어두운 화면을 섞지 말 것(사용자가 "메인이랑 세부 디자인이 다르다"고 지적).
