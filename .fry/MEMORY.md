@@ -53,3 +53,7 @@
 - 동영상에는 캐릭터·보정 효과 없음(녹화 시작 전 스트림 중지).
 - universal APK 196MB. ABI split 고려.
 - iOS: 메시 없음(초록 톤 대체), ML Kit 설정(-ObjC, 리소스 번들)도 아직.
+
+# 네컷 움짤 색 = 현상본에 맞춤 (2026-12-26)
+- 사용자 지적 "움짤은 고른 필터가 아닌 것 같다": 같은 필름을 입혀도 미리보기 영상(startImageStream)이 폰이 다듬은 JPEG보다 어둡고 차가워서 느낌이 달랐다.
+- 그래서 timelapse.dart matchToShots: 셔터 프레임(flash=true, shot 번호)과 그 컷 현상본을 짝지어 채널별 분포 맞춤 표(256x3)를 만들고 모든 프레임에 적용. 그래서 BoothResultScreen/finishBooth에 고르기 전 **전체 컷**(all)을 넘긴다. 테스트 test/gif_match_test.dart.

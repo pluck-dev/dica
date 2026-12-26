@@ -312,7 +312,7 @@ class _BoothShootScreenState extends State<BoothShootScreen> {
       if (shots.length > _p.layout.cuts) {
         await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => SelectScreen(plan: _p, shots: shots, frames: frames)));
       } else {
-        await finishBooth(context, _p, shots, frames, replace: true);
+        await finishBooth(context, _p, shots, frames, all: shots, replace: true);
       }
     } catch (e) {
       if (mounted) {
@@ -431,11 +431,11 @@ class _BoothShootScreenState extends State<BoothShootScreen> {
 }
 
 /// 고른 컷으로 프레임을 만들어 저장하고 완성 화면으로.
-Future<void> finishBooth(BuildContext context, ShootPlan plan, List<Uint8List> chosen, List<TlFrame> frames, {bool replace = false}) async {
+Future<void> finishBooth(BuildContext context, ShootPlan plan, List<Uint8List> chosen, List<TlFrame> frames, {List<Uint8List> all = const [], bool replace = false}) async {
   final framed = await compose(chosen, plan.layout, plan.color, cam: plan.cam, film: plan.film, time: DateTime.now(), message: plan.message);
   final (file, ok) = await savePhoto(framed);
   if (!context.mounted) return;
-  final route = MaterialPageRoute(builder: (_) => BoothResultScreen(plan: plan, file: file, savedToGallery: ok, frames: frames, framed: framed));
+  final route = MaterialPageRoute(builder: (_) => BoothResultScreen(plan: plan, file: file, savedToGallery: ok, frames: frames, framed: framed, shots: all));
   if (replace) {
     await Navigator.of(context).pushReplacement(route);
   } else {
@@ -476,7 +476,7 @@ class _SelectScreenState extends State<SelectScreen> {
     if (_chosen.length != _need || _busy) return;
     setState(() => _busy = true);
     try {
-      await finishBooth(context, widget.plan, [for (final i in _chosen) widget.shots[i]], widget.frames, replace: true);
+      await finishBooth(context, widget.plan, [for (final i in _chosen) widget.shots[i]], widget.frames, all: widget.shots, replace: true);
     } catch (e) {
       if (mounted) {
         setState(() => _busy = false);
@@ -556,7 +556,8 @@ class BoothResultScreen extends StatefulWidget {
   final bool savedToGallery;
   final List<TlFrame> frames;
   final Uint8List framed;
-  const BoothResultScreen({super.key, required this.plan, required this.file, required this.savedToGallery, required this.frames, required this.framed});
+  final List<Uint8List> shots; // 찍은 컷 전부(현상본) — 움짤 색을 사진에 맞추는 기준
+  const BoothResultScreen({super.key, required this.plan, required this.file, required this.savedToGallery, required this.frames, required this.framed, this.shots = const []});
 
   @override
   State<BoothResultScreen> createState() => _BoothResultScreenState();
@@ -579,7 +580,7 @@ class _BoothResultScreenState extends State<BoothResultScreen> {
       return;
     }
     try {
-      final bytes = await compute(makeTimelapseGif, GifJob(widget.frames, widget.plan.film.id, widget.framed, widget.plan.shots));
+      final bytes = await compute(makeTimelapseGif, GifJob(widget.frames, widget.plan.film.id, widget.framed, widget.plan.shots, shots: widget.shots));
       final (f, _) = await savePhoto(bytes, ext: 'gif');
       if (mounted) setState(() => _gif = f);
     } catch (e) {
